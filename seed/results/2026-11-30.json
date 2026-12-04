@@ -1,0 +1,359 @@
+{
+ "date": "2026-11-30",
+ "generatedAt": "2026-12-01T17:50:00+05:30",
+ "window": {},
+ "pilot": true,
+ "news": [
+  {
+   "code": "CM-HEALTH",
+   "title": "CM health 'saugat' - Mekahara 700-bed hospital",
+   "headline": "स्वस्थ छत्तीसगढ़ के निर्माण की दिशा में बड़ा कदम: मुख्यमंत्री श्री विष्णु देव साय ने दी स्वास्थ्य एवं चिकित्सा शिक्षा की बड़ी सौगात",
+   "url": "https://dprcg.gov.in/post/1796040291/Raipur-A-major-step-towards-building-a-healthy-Chhattisgarh-Chief-Minister-Shri-Vishnu-Deo-Sai-announces-significant-initiatives-for-the-health-and-medical-education-sectors",
+   "issuedAt": "2026-11-30T17:35:00+05:30",
+   "facts": [
+    {
+     "label": "Mekahara / Ambedkar hospital",
+     "must": true
+    },
+    {
+     "label": "700-bed hospital",
+     "must": true
+    },
+    {
+     "label": "536-bed",
+     "must": false
+    },
+    {
+     "label": "Attendants' rest house",
+     "must": false
+    },
+    {
+     "label": "Rs 376 crore",
+     "must": false
+    },
+    {
+     "label": "Homeopathy college",
+     "must": false
+    },
+    {
+     "label": "Nursing college",
+     "must": false
+    },
+    {
+     "label": "Health 'saugat' phrase",
+     "must": false
+    },
+    {
+     "label": "Ayush University",
+     "must": false
+    },
+    {
+     "label": "Health Minister Jaiswal",
+     "must": false
+    },
+    {
+     "label": "CM Sai named",
+     "must": false
+    }
+   ]
+  }
+ ],
+ "rows": [
+  {
+   "portalId": 1,
+   "portal": "lalluram.com",
+   "name": "",
+   "type": "news",
+   "method": "WordPress API: all 714 posts of 29 Nov 12:00 - 1 Dec read in full, cross-checked with the site's own search.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "published",
+     "matchType": "partial",
+     "url": "https://lalluram.com/cg-morning-news-cm-sai-to-unveil-a-major-boost-to-healthcare-facilities-today-read-more/",
+     "title": "CG Morning News : CM साय आज देंगे स्वास्थ्य सुविधाओं की बड़ी सौगात…",
+     "publishedAt": "2026-11-30T08:30:00+05:30",
+     "factsFound": [
+      "Mekahara / Ambedkar hospital",
+      "700-bed hospital",
+      "536-bed",
+      "Attendants' rest house",
+      "Rs 376 crore",
+      "Homeopathy college",
+      "Nursing college",
+      "Health 'saugat' phrase",
+      "Ayush University",
+      "Health Minister Jaiswal",
+      "CM Sai named"
+     ],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": 0.09,
+     "similarity": null,
+     "photos": [
+      "01_lalluram_CM-HEALTH_passage.jpg"
+     ],
+     "review": null,
+     "autoStatus": "published"
+    }
+   }
+  },
+  {
+   "portalId": 2,
+   "portal": "abplive.com",
+   "name": "ABP News Network Pvt. Ltd.",
+   "type": "news",
+   "method": "Hindi site: 3 news sitemaps (1,230 URLs) + Chhattisgarh section, 101 articles read. English site (news.abplive.com): Google News sitemap, 323 URLs of 28 Nov - 1 Dec.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_published",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_published"
+    }
+   }
+  },
+  {
+   "portalId": 3,
+   "portal": "economictimes.indiatimes.com",
+   "name": "",
+   "type": "news",
+   "method": "",
+   "error": "Could not be opened during the pilot check on 1 Dec. It will be checked when the tracker runs on your server.",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_checked",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_checked"
+    }
+   }
+  },
+  {
+   "portalId": 4,
+   "portal": "hindi.news18.com",
+   "name": "",
+   "type": "news",
+   "method": "3 news sitemaps (2,492 URLs) + Chhattisgarh section; 118 articles read.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_published",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_published"
+    }
+   }
+  },
+  {
+   "portalId": 5,
+   "portal": "hindustantimes.com",
+   "name": "",
+   "type": "news",
+   "method": "3 news sitemaps (2,603 URLs) + Chhattisgarh topic page; 97 articles read.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "published",
+     "matchType": "full",
+     "url": "https://www.hindustantimes.com/cities/others/chhattisgarh-cm-launches-work-on-700-bed-hospital-536-bed-rest-house-for-patients-attendants-101796041775450.html",
+     "title": "Chhattisgarh CM launches work on 700-bed hospital, 536-bed rest house for patients' attendants",
+     "publishedAt": "2026-11-30T17:59:34+05:30",
+     "factsFound": [
+      "Mekahara / Ambedkar hospital",
+      "700-bed hospital",
+      "536-bed",
+      "Attendants' rest house",
+      "Rs 376 crore",
+      "Homeopathy college",
+      "Nursing college",
+      "Ayush University",
+      "CM Sai named"
+     ],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": 1.0,
+     "similarity": null,
+     "photos": [
+      "05_hindustantimes_CM-HEALTH.jpg"
+     ],
+     "review": null,
+     "autoStatus": "published"
+    }
+   }
+  },
+  {
+   "portalId": 6,
+   "portal": "indiatimes.com",
+   "name": "",
+   "type": "news",
+   "method": "",
+   "error": "Could not be opened during the pilot check on 1 Dec. It will be checked when the tracker runs on your server.",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_checked",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_checked"
+    }
+   }
+  },
+  {
+   "portalId": 7,
+   "portal": "jagran.com",
+   "name": "",
+   "type": "news",
+   "method": "2 news sitemaps (3,500 URLs); 113 articles read. A different CM release of 30 Nov (GDP statement) was found here, so the crawl does reach this portal's Chhattisgarh pages.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_published",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_published"
+    }
+   }
+  },
+  {
+   "portalId": 8,
+   "portal": "livehindustan.com",
+   "name": "",
+   "type": "news",
+   "method": "News sitemap (1,000 URLs) + Chhattisgarh section (284 links); 81 articles read.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_published",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_published"
+    }
+   }
+  },
+  {
+   "portalId": 9,
+   "portal": "livemint.com",
+   "name": "",
+   "type": "news",
+   "method": "2 sitemaps (162 URLs) + home page; 3 candidate articles read.",
+   "error": "",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_published",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_published"
+    }
+   }
+  },
+  {
+   "portalId": 10,
+   "portal": "navbharattimes.indiatimes.com",
+   "name": "",
+   "type": "news",
+   "method": "",
+   "error": "Could not be opened during the pilot check on 1 Dec. It will be checked when the tracker runs on your server.",
+   "results": {
+    "CM-HEALTH": {
+     "status": "not_checked",
+     "matchType": null,
+     "url": "",
+     "title": "",
+     "publishedAt": "",
+     "factsFound": [],
+     "factsTotal": 11,
+     "headlineHits": 0,
+     "headlineMust": false,
+     "share": null,
+     "similarity": null,
+     "photos": [],
+     "review": null,
+     "autoStatus": "not_checked"
+    }
+   }
+  }
+ ],
+ "runs": [
+  {
+   "at": "2026-12-01T17:50:00+05:30",
+   "kind": "pilot",
+   "portals": 10,
+   "seconds": 0
+  }
+ ],
+ "shared": null,
+ "shareError": ""
+}

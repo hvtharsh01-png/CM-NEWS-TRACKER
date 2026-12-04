@@ -1,0 +1,29 @@
+{
+  "name": "cm-news-tracker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Tracks publication of the day's CM news on empanelled web portals",
+  "main": "server/index.js",
+  "engines": {
+    "node": ">=18.17"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "doctor": "node server/doctor.js",
+    "test": "node tests/run-tests.js && node tests/ui-test.js",
+    "export": "node server/export.js"
+  },
+  "dependencies": {
+    "cheerio": "1.0.0",
+    "exceljs": "4.4.0",
+    "express": "4.22.3",
+    "fast-xml-parser": "5.12.1",
+    "nodemailer": "10.6.2",
+    "playwright-core": "1.65.2",
+    "undici": "6.29.1",
+    "smtp-server": "3.21.8"
+  },
+  "overrides": {
+    "uuid": "11.1.1"
+  }
+}

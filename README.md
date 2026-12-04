@@ -1,0 +1,194 @@
+# CM News Tracker
+
+Checks, on a fixed schedule, whether the day's Chief Minister news has been published on each
+empanelled web portal. Shows which portal published it and when, with the link and a photo of the
+article, lets an operator settle the doubtful cases, keeps a history of every day and every check,
+and e-mails the results after the final run.
+
+Engine: Node.js. Web page: React. Runs on Windows Server (and on Linux). No database to install.
+No AI service and no API key: the matching is plain, fixed rules (see "How a result is decided").
+
+## Install on the Windows server
+
+The server needs three things:
+
+- **Node.js 18.17 or newer** (the LTS installer from nodejs.org). Check with `node -v`.
+- **Google Chrome or Microsoft Edge** (used for the photos, and for portals that refuse plain requests).
+- **Outbound internet** to the news portals.
+
+Everything else is inside the zip. Nothing is downloaded during installation.
+
+1. Unzip to a folder such as `C:\cm-news-tracker`.
+2. Double-click **`start.bat`**. A window opens and prints the address.
+3. Open `http://localhost:8080/` and press **Sign in** on the login page. Typing a name is optional;
+   it is recorded with the decisions you make. There is no password by default (see "Security").
+4. Double-click **`doctor.bat`**. It checks Node, the browser and internet access, and says what to fix.
+5. Right-click **`install-autostart.bat`** and choose *Run as administrator*. The tracker then runs in
+   the background and starts with Windows; the `start.bat` window can be closed.
+6. To open the page from other office computers, allow inbound port 8080 in Windows Firewall and use
+   `http://<server-name>:8080/`.
+
+Optional: `selftest.bat` runs the built-in tests on the server (a few minutes).
+
+## Daily use
+
+1. **News to track** – enter the day's news: headline, text, release time and its key facts.
+2. Nothing else. The tracker runs at **10:00, 13:00 and 16:00**, with a **final run at 17:30**
+   (India time, whatever the server clock says). If news is entered after a run time has passed,
+   that run starts within a minute. The final run produces the final report and e-mails it.
+3. **Results** – for each news item: status of every portal, when it was published, the link, and a
+   photo. Rows marked **Not sure** have **Approve** and **Disapprove** buttons; the decision, the
+   operator's name and the time are recorded and survive later runs.
+4. When a check ends, the report is shown by itself and a green notice says it is ready. Nothing to
+   refresh. The same notice appears on any section you are on.
+5. **History** – every earlier day with its counts, the checks that were run on it (when, how long),
+   and whether it was e-mailed. *Open* shows that day's report again; *Excel* downloads it.
+
+## The Excel report
+
+Every day has one workbook, `CM_news_tracking_<date>.xlsx` (the **Download Excel** button, or **History > Excel**):
+
+| Sheet | What it holds |
+|---|---|
+| **Summary Overview** (first) | The figures of the Results page in one place: portals on the list, checked and not checked (with the reasons), and for every news item how many portals published it, did not, are not sure or were not checked, with a **pie chart for each news item** and one for checked / not checked. Also the checks that were run that day. Any number of news items works: the table and the charts grow with them |
+| Summary | One row per portal, one column per news item, colour-coded, with counts by status |
+| Details | One row per portal and news item: status, headline on the portal, link, time, key facts found, who decided, how it was checked, warnings |
+| Photos | The photo of each matched article (the full report only) |
+
+The counts on Summary Overview are formulas on the Summary sheet, so they follow any edit made there; the pie pictures are drawn when the report is made.
+The same overview is a card at the top of the Results page, and **Excel overview, no photos** downloads the small version
+(Summary Overview, Summary, Details: a few hundred KB). That small version is what is e-mailed after the final run; the full
+report with photos can be tens of MB.
+
+## The sections of the page
+
+| Section | What it is for |
+|---|---|
+| Results | Published / Not sure / Not published / Not checked per portal, with link, time, photo and review. Shows a live panel while a check runs |
+| History | Previous days and the checks run on each; reopen any day |
+| News to track | Add, edit or remove the day's news and its key facts |
+| Portals | The empanelled list: add, switch off, remove, or replace the whole list from Excel. Shows why a portal could not be read |
+| Schedule & sharing | Run times, run now, retry unreachable portals, e-mail recipients and mail server, storage and automatic cleanup |
+
+The page opens on today. Older days are reached from **History** or the **Day** box at the top.
+
+## How a result is decided
+
+Portals rewrite headlines but keep the facts. Each news item carries key facts (names, numbers,
+places) in Hindi and English wordings; the tracker counts how many an article carries. Spelling
+variants must be listed as wordings (for example both *विष्णु देव साय* and *विष्णुदेव साय*).
+
+- **Published** – the headline itself names the news, or at least half the article is about it.
+  A *partial* tag means the facts sit inside a longer article or roundup; it still counts as published.
+- **Not sure** – a weak match (for example only two stray facts). An operator approves or disapproves.
+- **Not published** – no article in the time window carries the facts.
+- **Not checked** – the portal could not be read. The reason is shown, and it is never counted as Not published:
+  - *Unreachable* – no connection, or the portal blocks the server. Tried again at the end of the run; **Retry unreachable** tries again by hand.
+  - *Domain not found* – the web address does not exist. Correct it under Portals.
+  - *Manual check* – the site opens but has no feed or readable headlines (it may need JavaScript).
+  - *App* – an app has no article pages.
+- A portal marked ⚠ was only partly read (many pages did not open), so a Not published result may be incomplete.
+
+## Speed and resilience
+
+- Results are saved and shown **before** the photos are taken; photos are added afterwards, ten at a time.
+- 40 portals are read at once; a portal gets at most 90 seconds, so one slow site cannot hold the run.
+  Pages that look related (region, or a key fact in the headline or address) are read first; of the
+  national, unrelated-looking pages only the newest 40 per portal are read.
+- A site that does not answer is skipped after two failed attempts. A portal that cannot be reached is
+  retried once at the end of the run.
+- No internet at the start of a check: the tracker waits (up to ten minutes) and does not mark anything
+  as failed. If it is still offline, nothing is recorded and the check is tried again ten minutes later.
+- Measured on the real list of 592 portals (cold start, one broad news item): about 13 minutes until
+  every result is on the page, about 27 minutes including 464 photos. Later runs of the same day are
+  faster, because pages already found irrelevant and photos already taken are reused.
+
+## Settings
+
+- On the page (*Schedule & sharing*): run times, final run, e-mail sharing, how long to keep old days.
+- `config.json`: `port`, `crawl.proxy` if the server reaches the internet through a proxy
+  (for example `"http://10.1.2.3:8080"`), `crawl.concurrency` (default 40), `photos.enabled`
+  (set `false` to skip photos), `auth.requirePassword`. Restart after changing it.
+- All data is in the `data` folder (plain files). Back up that folder; to move servers, copy it.
+- Log: `data\logs\tracker.log` (each run: time per step, unreachable portals, slowest portals).
+
+## Automatic cleanup
+
+Once a day (and at start-up) old days are deleted: photos after 30 days, Excel reports after 30 days,
+caches after 7 days, results and news after 365 days. Today is never touched. Change the limits on the
+*Schedule & sharing* page (0 keeps for ever) or under `retention` in `config.json`.
+
+## Security
+
+Built in:
+
+- **Sign-in is a button** on the login page, with no password, by default. This suits a server that is
+  reachable only inside the office network. Anyone who can open the page can change settings and start
+  checks, so do not expose the port to the internet.
+- To ask for a shared password instead, put `"auth": { "requirePassword": true }` in `config.json`.
+  The password is created on first start (`data\FIRST-RUN-PASSWORD.txt`), stored only as a salted hash,
+  can be changed on the page, and ten wrong attempts lock that computer out for ten minutes.
+- The session is a signed cookie that the page's script cannot read. Changes are accepted only from the
+  tracker's own page, not from other websites open in the browser.
+- The crawler refuses addresses inside the office network and follows only a portal's own site.
+- The browser that opens the portals runs in its sandbox, as long as the tracker runs under a normal
+  Windows account. `doctor.bat` reports whether the sandbox is on.
+
+For IT to do:
+
+- Run it under a **standard Windows account created only for it** (`install-autostart.bat` asks for
+  the account). Not SYSTEM, not an administrator.
+- Keep Chrome / Edge and Node.js updated.
+- Keep the page inside the office network. For HTTPS, add to `config.json`:
+  `"tls": { "cert": "C:\\certs\\tracker.pem", "key": "C:\\certs\\tracker-key.pem" }` (or `"pfx"` and `"passphrase"`).
+- The mail account's password sits in `data\settings.json` in readable form (it has to be sent to
+  the mail server). Restrict the `data` folder to the tracker's account and administrators.
+- It makes several thousand outbound web requests per run. Tell the network team, so the firewall
+  does not flag it.
+
+Not there: separate user accounts or roles. The operator's name is whatever is typed on the login page.
+
+## What is tested and what is not
+
+| Part | Status |
+|---|---|
+| Crawler, matching, photos, browser fallback, HTML-only sites, unreachable sites, Excel | Pass the self-test against fake portals on localhost |
+| Operator review, schedule (with a test clock), no-internet handling, history, cleanup, e-mail (test mail server) | Pass the self-test |
+| Sign-in, password mode and lock-out, internal-address guard, sandbox, HTTPS mode | Pass the self-test or a direct check |
+| Web page | Pass a click-through test in headless Chrome: login, forms, run, report shown by itself, history, approve / undo / disapprove, phone drawer |
+| Real portals | A full cold run of all 592 portals was done on a Windows PC (see "Speed"); accuracy was measured with one broad item only, not with a specific release |
+| Microsoft Edge, the `.bat` files, Windows Server, the department's mail server | **Not tested** – `doctor.bat` and the first run will show it |
+
+If photos fail when the tracker runs in the background, change the scheduled task *CM News Tracker*
+to run under a normal Windows account instead of SYSTEM (Task Scheduler, task properties).
+
+## Known limits
+
+- Portals that publish only as images, e-paper or social posts will show Not published.
+- Apps on the list (PhonePe, ShareChat, Public, Dailyhunt) cannot be crawled; they show Not checked.
+- Sites that need JavaScript to show any headline show Not checked (Manual check).
+- A portal that deletes the article later still shows Published.
+- Key facts are typed in by hand; there is no AI step.
+- National sites publish hundreds of pages a day; of those that do not look related only the newest 40 are read.
+  A related story with a headline that mentions none of the region or key facts could be missed.
+- No separate user accounts, and plain HTTP unless a certificate is configured.
+
+## For developers
+
+```
+server\    engine and API (Node.js, CommonJS)      web\src\   React source (build: cd web && npm install && npm run build)
+seed\      portal list and the 30 Nov pilot results, copied to data\ on first start
+tests\     run-tests.js (engine + API), ui-test.js (browser click-through), fake-portals.js
+```
+
+### Getting the code from GitHub
+
+The repository holds the source, the built web page (`web/dist`), the seed data and the tests. The libraries and the `data` folder
+are not in it. After cloning:
+
+```
+npm install                       # the engine's libraries
+node server/index.js              # starts the tracker on http://localhost:8080/  (sign in with the button)
+cd web && npm install && npm run build    # only if you change the page (web/src); web/dist is already built
+npm test                          # engine checks, then the browser click-through (needs Chrome or Edge)
+```

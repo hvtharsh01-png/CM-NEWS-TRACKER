@@ -1,0 +1,16 @@
+# Libraries: restored with "npm install" (see README, "For developers")
+node_modules/
+web/node_modules/
+
+# Everything the running tracker writes: settings (including the mail account's password), the session key,
+# logs, results, photos, reports and caches. Never commit these. The portal list and pilot data for the first
+# start live in seed/, which IS committed.
+data/
+
+# Editor and system files
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
