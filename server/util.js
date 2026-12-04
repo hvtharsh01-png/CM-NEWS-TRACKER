@@ -20,6 +20,7 @@ const DEFAULTS = {
     maxArticlesPerPortal: 150,  // pages read per portal that look related (region in the address or headline, or a key fact in it)
     maxUnsignalled: 60,         // plus this many of the newest pages with no sign of being related (national sites publish hundreds)
     portalBudgetMs: 90000,      // after this long on one portal the pages not yet read are skipped, so one slow site cannot hold the run
+    wpMaxPages: 20,             // pages of 100 posts read from a WordPress portal's full post list (the portal's own search covers the rest)
     discoverBudgetMs: 60000,
     discoveryVersion: 3,        // raise it to make every portal's feeds, menus and search be looked for again (v2: category menus and site search; v3: the site search of every portal, not only those without feeds)
     hostFailLimit: 3,           // a site that fails to connect this many times in a row (and never answered) is skipped for the rest of the run

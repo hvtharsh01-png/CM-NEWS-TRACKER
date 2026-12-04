@@ -375,6 +375,60 @@ const step = (name) => console.log(`  ok  ${name}`);
   pserver.close();
   step('password mode: shared password, change works, ten wrong passwords lock that computer out');
 
+  // ---- the Vercel function (server/serverless.js): no disk, no scheduler, no Chrome; the page sends the portals in batches
+  const sl = require('../server/serverless');
+  const slServer = sl.createServerlessApp({ cfg: { crawl: { allowPrivateAddresses: true } }, secret: 'test-secret' }).listen(0, '127.0.0.1');
+  await new Promise((ok) => slServer.once('listening', ok));
+  const slBase = 'http://127.0.0.1:' + slServer.address().port;
+  const slJar = { c: '' };
+  const sl_ = async (method, url, body, raw) => {
+    const x = await fetch(slBase + url, { method, headers: { Cookie: slJar.c, 'X-Tracker': '1', 'Content-Type': raw ? 'application/octet-stream' : 'application/json' }, body: raw || (body ? JSON.stringify(body) : undefined) });
+    const type = x.headers.get('content-type') || '';
+    return { status: x.status, headers: x.headers, body: type.includes('json') ? await x.json() : Buffer.from(await x.arrayBuffer()) };
+  };
+  assert.deepStrictEqual([(await fetch(slBase + '/api/info').then((x) => x.json())).mode, (await fetch(slBase + '/api/seed')).status], ['serverless', 401]);
+  const slLogin = await fetch(slBase + '/api/login', { method: 'POST', headers: { 'X-Tracker': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Asha' }) });
+  assert.strictEqual(slLogin.status, 200);
+  slJar.c = slLogin.headers.getSetCookie()[0].split(';')[0];
+  assert.strictEqual((await fetch(slBase + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 403);   // not sent by the tracker's own page
+  assert.strictEqual((await fetch(slBase + '/api/seed', { headers: { Cookie: slJar.c.replace(/\.[^.]+$/, '.AAAA') } })).status, 401);                     // a forged cookie
+  const seed = (await sl_('GET', '/api/seed')).body;
+  assert.ok(seed.length === 592 && seed.filter((p) => Object.keys(p.endpoints || {}).length).length > 500, 'the portal list comes with what is known about each portal');
+  // one batch: discovery (nothing is known about these portals), reading and matching, all inside the one request
+  const batch = [{ id: 1, domain: A.url, type: 'news' }, { id: 2, domain: B.url, type: 'news' }, { id: 3, domain: E.url, type: 'news' }, { id: 4, domain: DEAD, type: 'news' }, { id: 5, domain: 'someapp.example', type: 'app' }];
+  const slStart = Date.now();
+  const cr = await sl_('POST', '/api/check', { news: [NEWS], portals: batch });
+  assert.strictEqual(cr.status, 200, JSON.stringify(cr.body));
+  const slRow = (id) => cr.body.rows.find((x) => x.portalId === id);
+  assert.deepStrictEqual([1, 2, 3].map((id) => slRow(id).results['TEST-01'].status), ['published', 'published', 'published'], JSON.stringify(cr.body.rows.map((x) => [x.portalId, x.kind, x.error])));
+  assert.deepStrictEqual([slRow(4).kind, slRow(4).results['TEST-01'].status, slRow(5).kind], ['connection', 'not_checked', 'app'], 'an unreachable portal is "not checked", an app is skipped');
+  assert.ok(cr.body.portals.find((x) => x.id === 1).endpoints.sitemaps && cr.body.portals.find((x) => x.id === 3).endpoints.search, 'what was found about each portal is returned, so the page can keep it');
+  assert.ok(cr.body.window.since < cr.body.window.until && Date.now() - slStart < 50000, 'a batch finishes well inside the function limit (' + (Date.now() - slStart) + ' ms)');
+  // a portal whose feeds are already known is read without discovery
+  const known = await sl_('POST', '/api/check', { news: [NEWS], portals: [{ id: 1, domain: A.url, type: 'news', dv: 99, endpoints: cr.body.portals.find((x) => x.id === 1).endpoints }] });
+  assert.strictEqual(known.body.rows[0].results['TEST-01'].status, 'published');
+  // bad input is refused with a reason
+  assert.strictEqual((await sl_('POST', '/api/check', { news: [], portals: batch })).status, 400);
+  assert.strictEqual((await sl_('POST', '/api/check', { news: [{ ...NEWS, facts: NEWS.facts.slice(0, 1) }], portals: batch })).status, 400);
+  assert.strictEqual((await sl_('POST', '/api/check', { news: [NEWS], portals: Array.from({ length: 17 }, (_, i) => ({ id: i + 1, domain: 'x' + i + '.example' })) })).status, 400);
+  // the Excel report is made from the results the page holds and sent back as a download (no disk)
+  const day = { date: today, generatedAt: new Date().toISOString(), window: cr.body.window, shared: null, runs: [{ at: new Date().toISOString(), kind: 'manual', portals: 5, seconds: 12, phases: { crawl: 12 } }],
+    news: [{ code: NEWS.code, title: NEWS.title, headline: NEWS.headline, url: '', issuedAt: NEWS.issuedAt, facts: NEWS.facts.map((f) => ({ label: f.label, must: f.must })) }], rows: cr.body.rows };
+  const rep = await sl_('POST', '/api/report', { results: day });
+  assert.ok(rep.status === 200 && /spreadsheetml/.test(rep.headers.get('content-type')) && /CM_news_tracking_/.test(rep.headers.get('content-disposition')) && rep.body.length > 5000);
+  const slXl = new ExcelJS.Workbook(); await slXl.xlsx.load(rep.body);
+  assert.deepStrictEqual(slXl.worksheets.map((w) => w.name), ['Summary Overview', 'Summary', 'Details'], 'the same report as the local one, without photos');
+  const slOv = slXl.getWorksheet('Summary Overview');
+  assert.deepStrictEqual([slOv.getCell('B6').value.result, slOv.getCell('B8').value.result], [5, 2], 'portals on the list / not checked');
+  assert.strictEqual(slOv.getImages().length, 2);
+  assert.strictEqual((await sl_('POST', '/api/report', { results: { date: 'x', rows: [] } })).status, 400);
+  // an Excel list of portals is read and tidied for the page to merge
+  const wb2 = new ExcelJS.Workbook(); const ws2 = wb2.addWorksheet('S'); ws2.addRow(['S.No.', 'Address']); ['https://www.One.example/ (One)', 'two.example', 'two.example'].forEach((v, i) => ws2.addRow([i + 1, v]));
+  const pp = await sl_('POST', '/api/parse-portals', null, Buffer.from(await wb2.xlsx.writeBuffer()));
+  assert.deepStrictEqual(pp.body.map((x) => [x.domain, x.name]), [['one.example', 'One'], ['two.example', '']]);
+  step('Vercel function: sign-in cookie, portal list, a batch check (discovery, reading, matching), bad input refused, Excel report sent as a download, Excel portal list parsed');
+  slServer.close();
+
   server.close(); smtp.close(); [A, B, C, D, E].forEach((x) => x.close());
   console.log('\nALL CHECKS PASSED');
   process.exit(0);

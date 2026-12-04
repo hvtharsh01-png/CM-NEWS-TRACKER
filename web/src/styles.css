@@ -284,3 +284,5 @@ table.runs th { position: static; } table.runs td { padding: 7px 12px; }
 .ov-legend li { display: flex; justify-content: space-between; gap: 8px; } .ov-legend li.foot { border-top: 1px solid var(--line); padding-top: 4px; margin-top: 2px; color: var(--muted); }
 .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; background: var(--idle-line); }
 .sw.ok { background: var(--ok); } .sw.bad { background: #ef4444; } .sw.warn { background: #f59e0b; } .sw.idle { background: var(--idle-line); }
+
+[hidden] { display: none !important; }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { STATUS, KINDS } from './api.js';
+import { STATUS, KINDS, SERVERLESS, downloadReport } from './api.js';
 
 const PATHS = {
   grid: <><rect x="3" y="3" width="7" height="7" rx="1.6" /><rect x="14" y="3" width="7" height="7" rx="1.6" /><rect x="3" y="14" width="7" height="7" rx="1.6" /><rect x="14" y="14" width="7" height="7" rx="1.6" /></>,
@@ -58,6 +58,12 @@ export function Donut({ segments, total, center, label, small }) {
       <div className="mid"><b>{center}</b><span>{label}</span></div>
     </div>
   );
+}
+
+// The Excel report. On the server it is a link; on Vercel the function makes it from the results this browser holds, so it is a button.
+export function ReportLink({ date, small, className, children }) {
+  if (!SERVERLESS) return <a className={className} href={`report/${date}${small ? '?photos=0' : ''}`}>{children}</a>;
+  return <button type="button" className={className} onClick={() => downloadReport(date).catch((e) => window.alert(e.message))}>{children}</button>;
 }
 
 export const Spinner = () => <span className="spinner" role="progressbar" aria-label="Working" />;

@@ -43,7 +43,8 @@ export default function RunPanel({ job, shownDate, goDay }) {
           <span>Portals checked <b>{live.checked}</b></span>
           <span>Readable <b>{live.readable}</b></span>
           <span>Unreachable <b>{live.unreachable}</b></span>
-          {job.phase === 'photos' && <span>Results are already on this page</span>}
+          {job.serverless && <p className="small muted">Keep this tab open until the check finishes: this page sends the portals to the server a few at a time, and keeps the results in this browser.</p>}
+      {job.phase === 'photos' && <span>Results are already on this page</span>}
         </div>
       )}
       {job.phase === 'photos' && <p className="small muted">The results below are final. The photos are still being added and appear as they finish.</p>}

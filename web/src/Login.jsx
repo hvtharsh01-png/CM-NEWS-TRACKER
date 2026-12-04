@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { api } from './api.js';
+import { api, SERVERLESS } from './api.js';
 import { Icon, Spinner } from './ui.jsx';
 
 // The default sign-in: type a name (optional) and press "Sign in". No password unless the server is set to ask for one.
@@ -32,7 +32,7 @@ export default function Login({ auth, onDone }) {
         </div>
         <ul className="points">
           <li><span className="ic"><Icon name="radar" /></span><span><b>Reads every portal</b>Hundreds of news sites, checked by the facts of each release, in Hindi and English.</span></li>
-          <li><span className="ic"><Icon name="clock" /></span><span><b>Runs through the day</b>Several checks, then the final report after 5:30 pm.</span></li>
+          <li><span className="ic"><Icon name="clock" /></span><span><b>{SERVERLESS ? 'Runs when you click' : 'Runs through the day'}</b>{SERVERLESS ? 'Click Run check, keep the tab open, and the report appears here and downloads as Excel.' : 'Several checks, then the final report after 5:30 pm.'}</span></li>
           <li><span className="ic"><Icon name="check" /></span><span><b>People decide the doubtful ones</b>Approve or reject, with the article and a photo in front of you.</span></li>
         </ul>
       </section>

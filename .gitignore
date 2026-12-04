@@ -1,6 +1,7 @@
 # Libraries: restored with "npm install" (see README, "For developers")
 node_modules/
 web/node_modules/
+web/dist-serverless/
 
 # Everything the running tracker writes: settings (including the mail account's password), the session key,
 # logs, results, photos, reports and caches. Never commit these. The portal list and pilot data for the first

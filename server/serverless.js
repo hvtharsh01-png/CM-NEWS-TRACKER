@@ -1,0 +1,135 @@
+// The tracker as a Vercel (serverless) function. There is no scheduler, no disk and no Chrome here, so:
+//  - nothing is stored on the server: the page keeps the news, the results and the history in the browser (IndexedDB);
+//  - a check is driven by the page: clicking "Run check" sends the portals in small batches to POST /api/check, each batch
+//    finishing well inside the function's time limit, and the page collects the rows into the day's results;
+//  - the Excel report is made on request (POST /api/report) and sent back as a download.
+// The matching, crawling and report code is exactly the one the local server uses (check.js, crawl.js, match.js, report.js).
+'use strict';
+const express = require('express');
+const ExcelJS = require('exceljs');
+const { loadConfig, merge, normDomain, pool } = require('./util');
+const { validateNews } = require('./store');
+const { compile } = require('./match');
+const { Fetcher, discover, crawlWindow } = require('./crawl');
+const { checkPortal, giveUp } = require('./check');
+const { buildExcel } = require('./report');
+const { makeSessions } = require('./session');
+const SEED = require('../seed/portals.json');
+
+// How the page splits the work. A batch must finish inside the function limit (vercel.json: 60 s), whatever the portals do.
+const BATCH = { size: 8, parallel: 5 };       // portals per request; requests in flight at the same time
+const PORTAL_HARD_MS = 36000;                 // no portal may hold a batch longer than this: a batch then ends by ~38 s, leaving room inside the 60 s limit
+const ENDPOINT_KEYS = ['wp', 'sitemaps', 'rss', 'section', 'categories', 'search'];
+
+function serverlessConfig(override) {
+  const cfg = merge(loadConfig(), {
+    crawl: { browserFallback: false, wpMaxPages: 3, concurrency: BATCH.size, perPortal: 6, timeoutMs: 8000, portalBudgetMs: 18000, discoverBudgetMs: 9000, maxArticlesPerPortal: 120, maxUnsignalled: 40 },
+    photos: { enabled: false },
+  });
+  return override ? merge(cfg, override) : cfg;
+}
+
+const str = (v, n = 300) => String(v == null ? '' : v).slice(0, n);
+// A portal sent by the page: only the fields the check uses, with simple shapes.
+function cleanPortal(p) {
+  const ep = {};
+  const src = (p && p.endpoints) || {};
+  if (typeof src.wp === 'string') ep.wp = str(src.wp, 400);
+  if (typeof src.rss === 'string') ep.rss = str(src.rss, 400);
+  if (typeof src.section === 'string') ep.section = str(src.section, 400);
+  if (typeof src.search === 'string') ep.search = str(src.search, 400);
+  if (Array.isArray(src.sitemaps)) ep.sitemaps = src.sitemaps.slice(0, 3).map((x) => str(x, 400));
+  if (Array.isArray(src.categories)) ep.categories = src.categories.slice(0, 2).map((x) => str(x, 400));
+  return { id: Number(p.id) || 0, domain: str(p.domain, 200), name: str(p.name, 120), type: p.type === 'app' ? 'app' : 'news', active: p.active !== false, endpoints: ep, base: str(p.base, 300), error: str(p.error, 300), errorKind: str(p.errorKind, 30), dv: Number(p.dv) || 0 };
+}
+
+const withDeadline = (promise, ms, onTimeout) => new Promise((resolve) => {
+  const timer = setTimeout(() => resolve(onTimeout()), ms);
+  promise.then((v) => { clearTimeout(timer); resolve(v); }, (e) => { clearTimeout(timer); resolve(onTimeout(e)); });
+});
+
+function createServerlessApp(options = {}) {
+  const cfg = serverlessConfig(options.cfg);
+  const secret = options.secret || process.env.SESSION_SECRET || 'cm-news-tracker-open-sign-in'; // set SESSION_SECRET in Vercel for a private one
+  const { makeToken, readToken, cookies } = makeSessions(secret, 30);
+  const app = express();
+  app.disable('x-powered-by');
+  app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' }); next(); });
+  app.use((req, res, next) => { req.operator = readToken(cookies(req).cmt); next(); });
+  // Changes are accepted only from the tracker's own page (other websites cannot send this header).
+  app.use((req, res, next) => (['GET', 'HEAD'].includes(req.method) || req.get('X-Tracker') === '1' ? next() : res.status(403).json({ error: 'Request refused.' })));
+
+  const wrap = (fn) => async (req, res) => {
+    try { const out = await fn(req, res); if (out !== undefined && !res.headersSent) res.json(out); } catch (e) { if (!res.headersSent) res.status(e.status || 400).json({ error: e.message }); }
+  };
+  const fail = (status, message) => Object.assign(new Error(message), { status });
+
+  app.get('/api/info', wrap(() => ({ mode: 'serverless', batch: BATCH, portals: SEED.length })));
+  app.get('/api/session', wrap((req) => ({ signedIn: !!req.operator, operator: req.operator || '', requirePassword: false })));
+  app.post('/api/login', express.json({ limit: '10kb' }), wrap((req, res) => {
+    const operator = str((req.body || {}).name).replace(/\s+/g, ' ').trim().slice(0, 60) || 'Operator';
+    res.cookie('cmt', makeToken(operator), { httpOnly: true, sameSite: 'strict', secure: !!process.env.VERCEL, path: '/', maxAge: 30 * 864e5 });
+    return { signedIn: true, operator, requirePassword: false };
+  }));
+  app.post('/api/logout', wrap((req, res) => { res.clearCookie('cmt', { path: '/' }); return { signedIn: false }; }));
+
+  app.use('/api', (req, res, next) => (req.operator ? next() : res.status(401).json({ error: 'Please sign in.' })));
+
+  // The empanelled list, with what was found about each portal's feeds, so the first check needs no discovery.
+  app.get('/api/seed', wrap(() => SEED));
+
+  // One batch of portals: find how each can be read (if not known yet), read it, match every news item.
+  app.post('/api/check', express.json({ limit: '1mb' }), wrap(async (req) => {
+    const t0 = Date.now();
+    const { news, portals } = req.body || {};
+    if (!Array.isArray(news) || !news.length || news.length > 20) throw fail(400, 'Send between 1 and 20 news items.');
+    for (const item of news) { const err = validateNews(item || {}); if (err) throw fail(400, err); }
+    if (!Array.isArray(portals) || !portals.length || portals.length > BATCH.size * 2) throw fail(400, `Send between 1 and ${BATCH.size * 2} portals per request.`);
+    const list = portals.map(cleanPortal).filter((p) => p.domain);
+    const compiled = news.map((n) => compile({ code: str(n.code, 40), title: str(n.title, 200), headline: str(n.headline, 600), text: str(n.text, 20000), url: str(n.url, 500), issuedAt: n.issuedAt, mustRule: n.mustRule === 'all' ? 'all' : 'any', facts: n.facts.map((f) => ({ label: str(f.label, 120), must: !!f.must, aliases: f.aliases.map((a) => str(a, 200)).slice(0, 40) })) }));
+    const { since, until } = crawlWindow(compiled.map((n) => n.issued), cfg);
+    const fetcher = new Fetcher(cfg);
+    let results;
+    try {
+      results = await pool(list, cfg.crawl.concurrency, async (p) => {
+        const one = async () => {
+          if (p.type !== 'app' && ((p.dv || 0) < cfg.crawl.discoveryVersion || !Object.keys(p.endpoints).length)) {
+            const d = await discover(fetcher, p.domain, cfg);
+            Object.assign(p, { base: d.base || '', endpoints: d.endpoints || {}, error: d.error || '', errorKind: d.kind || '', dv: cfg.crawl.discoveryVersion });
+          }
+          return checkPortal(p, fetcher, { compiled, since, until, cfg, seen: null });
+        };
+        const row = await withDeadline(one(), PORTAL_HARD_MS, () => giveUp(p, compiled, 'The check ran out of time on this portal. Try it again with Retry unreachable.', 'connection'));
+        return { row, portal: { id: p.id, endpoints: p.endpoints, base: p.base, error: p.error, errorKind: p.errorKind, dv: p.dv } };
+      });
+    } finally { await fetcher.close(); }
+    const ok = results.filter((r) => r && r.row);
+    return { rows: ok.map((r) => r.row), portals: ok.map((r) => r.portal), window: { since: since.toISOString(), until: until.toISOString() }, seconds: Math.round((Date.now() - t0) / 100) / 10 };
+  }));
+
+  // The Excel report, built from the day's results (which the page holds) and sent back as a download.
+  app.post('/api/report', express.json({ limit: '4mb' }), wrap(async (req, res) => {
+    const results = (req.body || {}).results;
+    if (!results || !/^\d{4}-\d\d-\d\d$/.test(results.date || '') || !Array.isArray(results.rows) || !Array.isArray(results.news) || results.rows.length > 3000 || results.news.length > 20) throw fail(400, 'Send the results of one day.');
+    const bytes = await buildExcel({ ...results, runs: results.runs || [], shared: null }, { photos: false, buffer: true });
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="CM_news_tracking_${results.date}.xlsx"` });
+    res.send(Buffer.from(bytes));
+  }));
+
+  // Reads an Excel list of portals (web addresses in column B) and returns them tidied, for the page to merge into its list.
+  app.post('/api/parse-portals', express.raw({ type: '*/*', limit: '4mb' }), wrap(async (req) => {
+    const wb = new ExcelJS.Workbook();
+    try { await wb.xlsx.load(req.body); } catch { throw fail(400, 'That file could not be read. Upload an Excel file (.xlsx).'); }
+    const rows = [];
+    wb.worksheets[0].eachRow((row, i) => { if (i > 1) { const v = row.getCell(2).value; rows.push(typeof v === 'object' && v ? (v.text || v.hyperlink || '') : v); } });
+    const seen = new Set(); const out = [];
+    for (const raw of rows.filter(Boolean)) { const { domain, name, flag } = normDomain(raw); if (domain && !seen.has(domain)) { seen.add(domain); out.push({ domain, name, flag }); } }
+    if (!out.length) throw fail(400, 'No web addresses found. Put them in the second column of the first sheet.');
+    return out;
+  }));
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found.' }));
+  return app;
+}
+
+module.exports = { createServerlessApp, serverlessConfig, BATCH };

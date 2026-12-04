@@ -166,7 +166,7 @@ function counts(results, code) {
 }
 
 // photos: false makes the small version for e-mail (Summary and Details only); the full one has a Photos sheet.
-async function buildExcel(results, { photos = true } = {}) {
+async function buildExcel(results, { photos = true, buffer = false } = {}) {
   const wb = new ExcelJS.Workbook();
   addOverview(wb, results); // first sheet: the totals and the pie charts of the Results page
   const head = (ws, row, labels, widths) => {
@@ -256,6 +256,7 @@ async function buildExcel(results, { photos = true } = {}) {
   }
   }
 
+  if (buffer) return wb.xlsx.writeBuffer(); // for a download without a disk (Vercel)
   const out = photos ? P.report(results.date) : P.reportLean(results.date);
   fs.mkdirSync(path.dirname(out), { recursive: true });
   await wb.xlsx.writeFile(out);

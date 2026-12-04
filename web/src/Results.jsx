@@ -63,7 +63,7 @@ export default function Results({ state, reload, goDay, setState, openPhoto }) {
           <div className="card empty" style={{ justifyItems: 'center' }}>
             <Icon name="radar" size={36} />
             <h2>No results for {date} yet</h2>
-            <p>{state.news.length ? 'The news is entered. Results appear after the next scheduled run, or check the portals now.' : 'Add the day\'s news first. The tracker then checks the portals on schedule.'}</p>
+            <p>{state.serverless ? (state.news.length ? 'The news is entered. Click Check all portals now: the report appears here when the check finishes.' : 'Add the day\'s news first, then click Run check.') : (state.news.length ? 'The news is entered. Results appear after the next scheduled run, or check the portals now.' : 'Add the day\'s news first. The tracker then checks the portals on schedule.')}</p>
             {state.news.length
               ? <button type="button" className="btn" disabled={READ_ONLY} onClick={() => startRun({})}><Icon name="play" size={16} />Check all portals now</button>
               : <a className="btn" href="#news">Add news</a>}

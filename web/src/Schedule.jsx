@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { READ_ONLY, api, isRetry, when, todayIST, megabytes } from './api.js';
+import { READ_ONLY, SERVERLESS, api, isRetry, when, todayIST, megabytes } from './api.js';
 import { Banner, Icon } from './ui.jsx';
 import RunPanel from './RunPanel.jsx';
 
@@ -40,8 +40,14 @@ export default function Schedule({ state, reload, goDay, setState }) {
     <div className="stack">
       {schedule.retryAfter && <Banner kind="warn" icon="wifi">The last scheduled check found no internet connection. It will be tried again after {when(schedule.retryAfter)} IST.</Banner>}
 
-      <div className="grid-2">
+      {SERVERLESS && (
         <section className="card">
+          <h2><Icon name="zap" />On demand</h2>
+          <p className="muted">This online version has no schedule: a check runs when you click <b>Run check</b>. The page sends the portals to the server in small groups, shows the progress, and puts the results together here. The news, results and your decisions are kept in this browser on this computer; <b>Download Excel</b> saves the report. There are no photos and no e-mail in this version.</p>
+        </section>
+      )}
+      <div className="grid-2">
+        <section className="card" hidden={SERVERLESS}>
           <h2><Icon name="clock" />Automatic schedule</h2>
           <dl className="kv">
             <dt>Runs today's news at</dt><dd>{schedule.runTimes.join(', ')} and a final run at {schedule.finalTime} (India time)</dd>
@@ -73,7 +79,7 @@ export default function Schedule({ state, reload, goDay, setState }) {
         </section>
       </div>
 
-      <section className="card">
+      <section className="card" hidden={SERVERLESS}>
         <h2><Icon name="report" />Share results by e-mail</h2>
         <p className="muted small">The message lists where each news item was published and carries a small Excel summary. The photos are on the Results page and in the full Excel report (Download Excel). Ask IT for the department's mail server details.</p>
         <div className="inline">
@@ -98,7 +104,7 @@ export default function Schedule({ state, reload, goDay, setState }) {
         {state.results && state.results.shareError && <Banner kind="err">Last attempt to share failed: {state.results.shareError}</Banner>}
       </section>
 
-      <section className="card">
+      <section className="card" hidden={SERVERLESS}>
         <h2>Storage and automatic cleanup</h2>
         <p className="muted small">Photos, reports and caches of old days are deleted automatically once a day, so the data folder does not fill up. Today is never touched. Write 0 to keep for ever.{usage ? ` The data folder holds about ${megabytes(usage.bytes)} now (photos ${megabytes(usage.parts.proof)}, reports ${megabytes(usage.parts.reports)}).` : ''}</p>
         <div className="fields">

@@ -3,7 +3,18 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
-  "scripts": { "build": "vite build", "dev": "vite" },
-  "dependencies": { "react": "18.3.1", "react-dom": "18.3.1" },
-  "devDependencies": { "@vitejs/plugin-react": "4.3.4", "vite": "5.4.11" }
+  "scripts": {
+    "build": "vite build",
+    "dev": "vite",
+    "build:vercel": "vite build --mode serverless",
+    "build:serverless-test": "vite build --mode serverless --outDir dist-serverless --emptyOutDir"
+  },
+  "dependencies": {
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "4.3.4",
+    "vite": "5.4.11"
+  }
 }

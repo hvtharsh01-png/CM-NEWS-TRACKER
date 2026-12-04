@@ -8,6 +8,7 @@ const ExcelJS = require('exceljs');
 const store = require('./store');
 const runner = require('./runner');
 const cleanup = require('./cleanup');
+const { makeSessions } = require('./session');
 const history = require('./history');
 const { buildExcel, sendTest, shareReady } = require('./report');
 const { ROOT, ist } = require('./util');
@@ -41,16 +42,7 @@ function createApp(cfg) {
     fs.writeFileSync(file, s);
     return s;
   })();
-  const sign = (v) => crypto.createHmac('sha256', secret).update(v).digest('base64url');
-  const makeToken = (name) => { const body = Buffer.from(JSON.stringify({ n: name, e: Date.now() + SESSION_DAYS * 864e5 })).toString('base64url'); return `${body}.${sign(body)}`; };
-  const readToken = (tok) => {
-    const [body, sig] = String(tok || '').split('.');
-    if (!body || !sig) return null;
-    const good = sign(body);
-    if (sig.length !== good.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(good))) return null;
-    try { const o = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')); return o.e > Date.now() && o.n ? String(o.n) : null; } catch { return null; }
-  };
-  const cookies = (req) => Object.fromEntries(String(req.headers.cookie || '').split(';').map((c) => c.trim()).filter(Boolean).map((c) => { const i = c.indexOf('='); return [c.slice(0, i), decodeURIComponent(c.slice(i + 1))]; }));
+  const { makeToken, readToken, cookies } = makeSessions(secret, SESSION_DAYS);
 
   app.use((req, res, next) => { req.operator = readToken(cookies(req)[COOKIE]); next(); });
   // Changes are accepted only from the tracker's own page (other websites cannot send this header).

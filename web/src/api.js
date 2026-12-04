@@ -1,21 +1,19 @@
 // Talks to the tracker's server. In a read-only copy (mode "static") it loads state.json instead.
+import { serverApi } from './http.js';
+import { localApi, NOT_LOCAL, downloadReport } from './localBackend.js';
 export const MODE = document.querySelector('meta[name="tracker-mode"]').content;
 export const READ_ONLY = MODE === 'static';
 
-export class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
+export { ApiError } from './errors.js';
+// "Vercel mode" is chosen when the page is built (vite build --mode serverless): there the server keeps nothing, so the browser
+// holds the data and drives the check (localBackend.js).
+export const SERVERLESS = import.meta.env.MODE === 'serverless';
 
-export async function api(path, { method = 'GET', body, raw } = {}) {
-  const r = await fetch(path, {
-    method, credentials: 'same-origin',
-    headers: { 'X-Tracker': '1', ...(body || raw ? { 'Content-Type': raw ? 'application/octet-stream' : 'application/json' } : {}) },
-    body: raw || (body ? JSON.stringify(body) : undefined),
-  });
-  const data = await r.json().catch(() => ({}));
-  // a session that ended (or a restarted server) sends the operator back to the login page
-  if (r.status === 401 && !/^api\/(login|session)/.test(path)) window.dispatchEvent(new Event('tracker:signedout'));
-  if (!r.ok) throw new ApiError(data.error || `Request failed (${r.status})`, r.status);
-  return data;
+export async function api(path, opts = {}) {
+  if (SERVERLESS) { const local = await localApi(path, opts); if (local !== NOT_LOCAL) return local; }
+  return serverApi(path, opts);
 }
+export { downloadReport };
 
 export async function loadState(date) {
   if (READ_ONLY) return (await fetch('state.json')).json();

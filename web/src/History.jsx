@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { READ_ONLY, api, when, duration } from './api.js';
-import { Banner, Icon, Spinner } from './ui.jsx';
+import { Banner, Icon, ReportLink, Spinner } from './ui.jsx';
 
 const KIND = { manual: 'Run by hand', scheduled: 'Scheduled', final: 'Final run', verify: 'Check' };
 const kindLabel = (k) => { const base = String(k || '').replace(/ \(retry\)$/, ''); return (KIND[base] || base) + (/\(retry\)/.test(k || '') ? ' · retry of unreachable' : ''); };
@@ -68,7 +68,7 @@ export default function History({ state, goDay }) {
                       <td>
                         <div className="row-actions">
                           <button type="button" className="btn small" onClick={() => view(d.date)}><Icon name="grid" size={14} />Open</button>
-                          {d.results && <a className="btn small ghost" href={`report/${d.date}`}><Icon name="download" size={14} />Excel</a>}
+                          {d.results && <ReportLink className="btn small ghost" date={d.date}><Icon name="download" size={14} />Excel</ReportLink>}
                           {d.runs.length > 0 && <button type="button" className="chip" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : d.date)}>{isOpen ? 'Hide checks' : 'Show checks'}</button>}
                         </div>
                       </td>

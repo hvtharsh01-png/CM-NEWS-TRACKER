@@ -13,7 +13,6 @@
 const cheerio = require('cheerio');
 const { XMLParser } = require('fast-xml-parser');
 const undici = require('undici');
-const { BrowserReader } = require('./browser');
 const { cleanText, parseDate, pool, sleep, ist, nfc } = require('./util');
 
 const xml = new XMLParser({
@@ -76,7 +75,7 @@ class Fetcher {
   constructor(cfg) {
     this.cfg = cfg;
     this.dispatcher = cfg.crawl.proxy ? new undici.ProxyAgent(cfg.crawl.proxy) : new undici.Agent({ connect: { timeout: 10000 }, connections: (cfg.crawl.perPortal || 4) + 2 });
-    this.browser = cfg.crawl.browserFallback ? new BrowserReader(cfg) : null;
+    this.browser = cfg.crawl.browserFallback ? new (require('./browser').BrowserReader)(cfg) : null; // loaded only when used: a serverless function has no Chrome
     this.viaBrowser = new Set();
     this.hosts = new Map(); // host -> { ok, fail, streak, dead }: how each site answered in this run
   }
@@ -127,7 +126,12 @@ class Fetcher {
     return null;
   }
 
-  async close() { if (this.browser) await this.browser.close(); await this.dispatcher.close().catch(() => {}); }
+  // Waits briefly for requests in flight, then drops every connection (a portal that was given up on must not hold the end of a batch).
+  async close() {
+    if (this.browser) await this.browser.close();
+    await Promise.race([this.dispatcher.close().catch(() => {}), sleep(1200)]);
+    try { await this.dispatcher.destroy(); } catch { /* already closed */ }
+  }
 }
 
 // ---------------------------------------------------------------- discovery (once per portal, refreshed weekly)
@@ -244,9 +248,9 @@ async function discover(f, domain, cfg) {
 const article = (url, title, published, text, source, paragraphs = []) => ({ url, title: nfc(title), published, text: nfc(text), source, paragraphs: paragraphs.map(nfc) });
 const localStamp = (d) => ist(d).local; // WordPress filters by the site's local time; these portals run on India time
 
-async function fromWp(f, api, since, until) {
+async function fromWp(f, api, since, until, maxPages = 20) {
   const out = [];
-  for (let page = 1; page <= 20; page++) {
+  for (let page = 1; page <= maxPages; page++) {
     const q = new URLSearchParams({ per_page: '100', page: String(page), _fields: 'link,date,title,content', after: localStamp(since), before: localStamp(until) });
     const r = await f.get(`${api}?${q}`);
     if (!r) return page === 1 ? null : out;
@@ -363,7 +367,7 @@ async function collect(f, portal, since, until, cfg, seen, news = []) {
 
   // Every source is asked at the same time; they are merged in order of usefulness.
   const jobs = [];
-  if (ep.wp) jobs.push(['WordPress posts', fromWp(f, ep.wp, since, until)]);
+  if (ep.wp) jobs.push(['WordPress posts', fromWp(f, ep.wp, since, until, cfg.crawl.wpMaxPages || 20)]);
   for (const sm of ep.sitemaps || []) jobs.push([`sitemap ${sm.split('/').pop()}`, fromSitemap(f, sm)]);
   if (ep.rss) jobs.push(['RSS items', fromRss(f, ep.rss)]);
   if (ep.section) jobs.push([ep.section.replace(/\/$/, '') === portal.base ? 'home page links' : 'section links', fromSection(f, ep.section)]);

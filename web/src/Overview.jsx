@@ -1,6 +1,6 @@
 import React from 'react';
 import { READ_ONLY, STATUS } from './api.js';
-import { Donut, Icon } from './ui.jsx';
+import { Donut, Icon, ReportLink } from './ui.jsx';
 
 // The overview of the Excel report, on the page: the portals at a glance, and one pie chart for every news item tracked that day
 // (any number of items). Click an item to open its table below.
@@ -25,7 +25,7 @@ export default function Overview({ results, activeCode, onPick }) {
         <h2><Icon name="report" />Overview: {results.news.length} news item{results.news.length === 1 ? '' : 's'} on {total} portals</h2>
         <span className="spacer" />
         <span className="muted small">The same figures and pie charts are the first sheet of the Excel report</span>
-        {!READ_ONLY && <a className="btn small ghost" href={`report/${results.date}?photos=0`}><Icon name="download" size={14} />Excel overview, no photos</a>}
+        {!READ_ONLY && <ReportLink small className="btn small ghost" date={results.date}><Icon name="download" size={14} />Excel overview, no photos</ReportLink>}
       </div>
       <div className="ov-grid">
         <div className="ov-card">

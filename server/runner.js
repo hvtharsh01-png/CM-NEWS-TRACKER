@@ -4,8 +4,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const store = require('./store');
-const { Fetcher, PortalError, limitedView, discover, collect, crawlWindow, publicHost, anyReachable } = require('./crawl');
-const { compile, bestMatch, empty, relevant } = require('./match');
+const { Fetcher, discover, crawlWindow, publicHost, anyReachable } = require('./crawl');
+const { checkPortal: checkOne } = require('./check');
+const { compile } = require('./match');
 const { takePhotos, launchState } = require('./browser');
 const { buildExcel, sendMail, shareReady } = require('./report');
 const { cleanup } = require('./cleanup');
@@ -110,29 +111,8 @@ async function runChecks(cfg, date, { limit = null, kind = 'manual', only = null
   let rows;
   const live = job.live = { checked: 0, readable: 0, unreachable: 0 };
 
-  // One portal: collect its articles and match every news item. Never throws.
-  const checkPortal = async (p, fetcher, conf = cfg) => {
-    const t = Date.now();
-    const row = { portalId: p.id, portal: p.domain, name: p.name || '', type: p.type, method: '', error: '', kind: '', warning: '', seconds: 0, results: {} };
-    const skip = (why, k) => { row.error = why; row.kind = k; for (const nw of compiled) row.results[nw.code] = empty(nw, 'not_checked'); };
-    if (p.type === 'app') skip('This is an app without article pages. Check it manually.', 'app');
-    else if (!Object.keys(p.endpoints || {}).length) skip(p.error || 'The portal could not be read.', p.errorKind || 'no_source');
-    else {
-      try {
-        const c = await collect(fetcher, p, since, until, conf, seen, compiled);
-        row.method = Object.entries(c.stats).map(([k, v]) => `${k}: ${v}`).join('; ');
-        row.warning = [c.warning, limitedView(p.endpoints)].filter(Boolean).join(' ');
-        for (const nw of compiled) row.results[nw.code] = bestMatch(nw, c.articles, cfg);
-        const byUrl = new Map(c.articles.map((a) => [a.url, a]));
-        // A page read from a sitemap can turn out (once opened) to be dated outside the window; it is then no longer in c.articles. Treat it as irrelevant, never crash.
-        for (const u of c.read) { const a = byUrl.get(u); if (!a || !relevant(compiled, a)) seen.add(u); }
-      } catch (e) {
-        if (e instanceof PortalError) skip(e.message, e.kind); else skip(`Crawl failed: ${e.message}`, 'crawl_error');
-      }
-    }
-    row.seconds = Math.round((Date.now() - t) / 100) / 10;
-    return row;
-  };
+  // One portal: collect its articles and match every news item. Never throws (see check.js).
+  const checkPortal = (p, fetcher, conf = cfg) => checkOne(p, fetcher, { compiled, since, until, cfg: conf, seen });
   const tally = (row) => { live.checked++; if (row.kind === 'app' || row.kind === 'no_source') return; if (RETRY_KINDS.has(row.kind)) live.unreachable++; else live.readable++; };
 
   try {

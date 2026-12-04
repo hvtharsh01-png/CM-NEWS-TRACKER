@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { READ_ONLY, loadState, api } from './api.js';
-import { Banner, Icon, Spinner } from './ui.jsx';
+import { Banner, Icon, ReportLink, Spinner } from './ui.jsx';
 import Login from './Login.jsx';
 import Rail, { MobileDrawer } from './Rail.jsx';
 import Results from './Results.jsx';
@@ -34,7 +34,7 @@ function DoneNotice({ notice, state, goDay, onClose }) {
     <div className="notice">
       <Banner kind="good"><span><b>The check is finished.</b> The report for {notice.date} is ready{line ? ` — ${line}` : ''}.</span><span className="spacer" />
         {(!here || location.hash !== '#results' && location.hash !== '') && <button type="button" className="btn small" onClick={() => { goDay(notice.date); location.hash = '#results'; }}>View report</button>}
-        {res && <a className="btn small ghost" href={`report/${notice.date}`}><Icon name="download" size={14} />Excel</a>}
+        {res && <ReportLink className="btn small ghost" date={notice.date}><Icon name="download" size={14} />Excel</ReportLink>}
         {close}
       </Banner>
     </div>
@@ -145,10 +145,11 @@ export default function App() {
               {[...new Set([...(state.dates || []), state.date])].sort().reverse().map((d) => <option key={d}>{d}</option>)}
             </select>
           </div>
-          {!READ_ONLY && state.results && <a className="btn ghost" href={`report/${state.date}`}><Icon name="download" size={16} />Download Excel</a>}
+          {!READ_ONLY && state.results && <ReportLink className="btn ghost" date={state.date}><Icon name="download" size={16} />Download Excel</ReportLink>}
           {READ_ONLY && <span className="tag">Read-only copy</span>}
         </header>
         <main className="page">
+          {state.serverless && state.storagePersistent === false && <Banner kind="warn">This browser is not keeping data (a private window?). The news and results last only until this tab is closed.</Banner>}
           {READ_ONLY && tab !== 'results' && <div className="banner"><Icon name="info" />This is a read-only copy. Saving and running work when the tracker runs on your server.</div>}
           {notice && !running && <DoneNotice notice={notice} state={state} goDay={pickDay} onClose={() => setNotice(null)} />}
           {tab === 'results' && <Results {...view} />}

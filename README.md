@@ -173,6 +173,35 @@ to run under a normal Windows account instead of SYSTEM (Task Scheduler, task pr
   A related story with a headline that mentions none of the region or key facts could be missed.
 - No separate user accounts, and plain HTTP unless a certificate is configured.
 
+## The online version (Vercel)
+
+The same code also runs on Vercel, for use from any browser without installing anything. Vercel keeps no files and runs no
+schedule, so this version works differently:
+
+| | Server version (this PC or the department's server) | Online version (Vercel) |
+|---|---|---|
+| Starting a check | Schedule (10:00, 13:00, 16:00, final 17:30) or **Run check** | **Run check** only: the page sends the portals to the server in groups of 8, five groups at a time, and puts the results together. Keep the tab open until it finishes (about 5 to 10 minutes) |
+| Where the news, results and decisions are kept | Files in the `data` folder | **In the browser** (IndexedDB) of the computer that ran the check. They survive closing the tab and restarting the PC; they are not shared with other computers or browsers |
+| Excel report | Saved on the server; photos included | Made on request and **downloaded** to the computer; no photos |
+| Photos, e-mail, automatic cleanup, schedule | Yes | Not available |
+| Portals that block ordinary requests | Read through a browser | Marked Not checked (there is no Chrome on Vercel) |
+
+How it works: `api/index.js` is the function (`server/serverless.js`), `vercel.json` sets its time limit (60 s), the Mumbai region
+and the build (`web`, built with `vite build --mode serverless`). The matching, crawling and report code is the same as the server's.
+A group of portals is limited to about 38 s, so it always finishes inside the limit; a portal that needs longer is marked
+Not checked and is tried again at the end of the check.
+
+To deploy: import the repository in Vercel (nothing to configure; `vercel.json` has the settings). Optional settings:
+`SESSION_SECRET` (any long random text) makes the sign-in cookie private to your deployment. Turn on Vercel's
+**Deployment Protection** (password) if the page should not be open to anyone with the link: sign-in on this version is only a name,
+and the function reads web pages on request.
+
+Limits to know: Vercel's free (Hobby) plan is meant for personal, non-commercial use and has monthly usage caps; check them for your
+use. The portals are read from Vercel's servers, so a portal that blocks data-centre addresses will show as Not checked even though
+it opens from an office computer. Keep the browser tab open during a check: closing it stops the check, and the partial work is lost.
+
+Test it with `npm run test:serverless` (builds the online page and clicks through it against the function).
+
 ## For developers
 
 ```
