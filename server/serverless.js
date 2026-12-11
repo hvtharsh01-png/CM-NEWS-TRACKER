@@ -1,13 +1,18 @@
 // The tracker as a Vercel (serverless) function. There is no scheduler, no disk and no Chrome here, so:
-//  - nothing is stored on the server: the page keeps the news, the results and the history in the browser (IndexedDB);
+//  - the function has no files of its own. With a Vercel Blob store connected AND a password set (APP_PASSWORD), the news,
+//    results and decisions are saved there and shared by every computer (cloudStore.js); otherwise each browser keeps its own
+//    copy (IndexedDB);
 //  - a check is driven by the page: clicking "Run check" sends the portals in small batches to POST /api/check, each batch
 //    finishing well inside the function's time limit, and the page collects the rows into the day's results;
 //  - the Excel report is made on request (POST /api/report) and sent back as a download.
 // The matching, crawling and report code is exactly the one the local server uses (check.js, crawl.js, match.js, report.js).
 'use strict';
+const crypto = require('crypto');
+const zlib = require('zlib');
 const express = require('express');
 const ExcelJS = require('exceljs');
-const { loadConfig, merge, normDomain, pool } = require('./util');
+const { makeCloudStore, validKey } = require('./cloudStore');
+const { loadConfig, merge, normDomain, pool, sleep } = require('./util');
 const { validateNews } = require('./store');
 const { compile } = require('./match');
 const { Fetcher, discover, crawlWindow } = require('./crawl');
@@ -50,8 +55,18 @@ const withDeadline = (promise, ms, onTimeout) => new Promise((resolve) => {
 
 function createServerlessApp(options = {}) {
   const cfg = serverlessConfig(options.cfg);
-  const secret = options.secret || process.env.SESSION_SECRET || 'cm-news-tracker-open-sign-in'; // set SESSION_SECRET in Vercel for a private one
+  // APP_PASSWORD (a Vercel environment variable): when set, signing in needs it.
+  const password = String(options.password ?? process.env.APP_PASSWORD ?? '');
+  const requirePassword = !!password;
+  // The key that signs the sign-in cookie. With a password it must not be guessable from this (public) code, or anyone could make
+  // their own cookie and skip the password. Changing the password signs everybody out.
+  const base = options.secret || process.env.SESSION_SECRET || '';
+  const secret = requirePassword ? crypto.scryptSync(password, `cm-news-tracker|${base}`, 32).toString('hex') : base || 'cm-news-tracker-open-sign-in';
   const { makeToken, readToken, cookies } = makeSessions(secret, 30);
+  // Shared storage needs both a Blob store (Vercel sets BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN when one is connected) and a
+  // password: without a password anyone with the link could read and change the department's results.
+  const blobConnected = !!(options.blob || process.env.BLOB_STORE_ID || process.env.BLOB_READ_WRITE_TOKEN);
+  const cloud = blobConnected && requirePassword ? makeCloudStore(options.blob || require('@vercel/blob')) : null;
   const app = express();
   app.disable('x-powered-by');
   app.use((req, res, next) => { res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store' }); next(); });
@@ -64,12 +79,28 @@ function createServerlessApp(options = {}) {
   };
   const fail = (status, message) => Object.assign(new Error(message), { status });
 
-  app.get('/api/info', wrap(() => ({ mode: 'serverless', batch: BATCH, portals: SEED.length })));
-  app.get('/api/session', wrap((req) => ({ signedIn: !!req.operator, operator: req.operator || '', requirePassword: false })));
-  app.post('/api/login', express.json({ limit: '10kb' }), wrap((req, res) => {
-    const operator = str((req.body || {}).name).replace(/\s+/g, ' ').trim().slice(0, 60) || 'Operator';
+  app.get('/api/info', wrap(() => ({ mode: 'serverless', batch: BATCH, portals: SEED.length, storage: cloud ? 'cloud' : 'browser', storageNeedsPassword: blobConnected && !requirePassword })));
+  app.get('/api/session', wrap((req) => ({ signedIn: !!req.operator, operator: req.operator || '', requirePassword })));
+  // Wrong passwords are slowed down, and ten in a row from one address lock it out for ten minutes (per running instance).
+  const fails = new Map();
+  const digest = (v) => crypto.createHash('sha256').update(String(v)).digest();
+  app.post('/api/login', express.json({ limit: '10kb' }), wrap(async (req, res) => {
+    const b = req.body || {};
+    if (requirePassword) {
+      const ip = String(req.headers['x-real-ip'] || req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0];
+      const f = fails.get(ip);
+      if (f && f.until > Date.now()) throw fail(429, 'Too many wrong passwords. Try again in ten minutes.');
+      if (!crypto.timingSafeEqual(digest(b.password || ''), digest(password))) {
+        const n = ((f && f.count) || 0) + 1;
+        fails.set(ip, n >= 10 ? { count: 0, until: Date.now() + 600000 } : { count: n, until: 0 });
+        await sleep(options.wrongPasswordDelayMs ?? 800);
+        throw fail(401, 'The password is not correct.');
+      }
+      fails.delete(ip);
+    }
+    const operator = str(b.name).replace(/\s+/g, ' ').trim().slice(0, 60) || 'Operator';
     res.cookie('cmt', makeToken(operator), { httpOnly: true, sameSite: 'strict', secure: !!process.env.VERCEL, path: '/', maxAge: 30 * 864e5 });
-    return { signedIn: true, operator, requirePassword: false };
+    return { signedIn: true, operator, requirePassword };
   }));
   app.post('/api/logout', wrap((req, res) => { res.clearCookie('cmt', { path: '/' }); return { signedIn: false }; }));
 
@@ -77,6 +108,28 @@ function createServerlessApp(options = {}) {
 
   // The empanelled list, with what was found about each portal's feeds, so the first check needs no discovery.
   app.get('/api/seed', wrap(() => SEED));
+
+  // Shared storage (see cloudStore.js). The page sends and receives gzipped JSON; a Vercel request may be at most 4.5 MB.
+  const keyed = (fn) => wrap(async (req, res) => {
+    if (!cloud) throw fail(404, 'Shared storage is not set up: connect a Vercel Blob store and set APP_PASSWORD.');
+    if (!validKey(req.query.key)) throw fail(400, 'That cannot be stored.');
+    try { return await fn(String(req.query.key), req, res); } catch (e) { if (e.status) throw e; console.error('storage:', e); throw fail(502, `The Vercel storage did not answer: ${e.message}`); }
+  });
+  app.get('/api/store', keyed(async (key, req, res) => {
+    const bytes = await cloud.get(key);
+    if (!bytes) { res.status(204).end(); return; } // nothing saved yet: a normal answer, not an error
+    res.set('Content-Type', 'application/octet-stream').send(bytes);
+  }));
+  app.put('/api/store', express.raw({ type: '*/*', limit: '4mb' }), keyed(async (key, req) => {
+    if (!Buffer.isBuffer(req.body) || req.body[0] !== 0x1f || req.body[1] !== 0x8b) throw fail(400, 'Send gzipped data.');
+    await cloud.set(key, req.body);
+    return { saved: true };
+  }));
+  app.delete('/api/store', keyed(async (key) => { await cloud.del(key); return { deleted: true }; }));
+  app.get('/api/store-keys', wrap(async () => {
+    if (!cloud) throw fail(404, 'Shared storage is not set up.');
+    return cloud.keys();
+  }));
 
   // One batch of portals: find how each can be read (if not known yet), read it, match every news item.
   app.post('/api/check', express.json({ limit: '1mb' }), wrap(async (req) => {
@@ -108,8 +161,11 @@ function createServerlessApp(options = {}) {
   }));
 
   // The Excel report, built from the day's results (which the page holds) and sent back as a download.
-  app.post('/api/report', express.json({ limit: '4mb' }), wrap(async (req, res) => {
-    const results = (req.body || {}).results;
+  // The page may send them gzipped (as application/octet-stream), which keeps a large day inside Vercel's request limit.
+  app.post('/api/report', express.raw({ type: 'application/octet-stream', limit: '4mb' }), express.json({ limit: '4mb' }), wrap(async (req, res) => {
+    let body = req.body || {};
+    if (Buffer.isBuffer(body)) { try { body = JSON.parse(zlib.gunzipSync(body, { maxOutputLength: 40e6 }).toString('utf8')); } catch { throw fail(400, 'The results could not be read.'); } }
+    const results = body.results;
     if (!results || !/^\d{4}-\d\d-\d\d$/.test(results.date || '') || !Array.isArray(results.rows) || !Array.isArray(results.news) || results.rows.length > 3000 || results.news.length > 20) throw fail(400, 'Send the results of one day.');
     const bytes = await buildExcel({ ...results, runs: results.runs || [], shared: null }, { photos: false, buffer: true });
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="CM_news_tracking_${results.date}.xlsx"` });

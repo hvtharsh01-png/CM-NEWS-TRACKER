@@ -429,6 +429,56 @@ const step = (name) => console.log(`  ok  ${name}`);
   step('Vercel function: sign-in cookie, portal list, a batch check (discovery, reading, matching), bad input refused, Excel report sent as a download, Excel portal list parsed');
   slServer.close();
 
+  // ---- online version: the app password, and shared storage in Vercel Blob
+  const { fakeBlob } = require('./fake-blob');
+  const zlib = require('zlib');
+  const blob = fakeBlob();
+  const startSl = async (options) => {
+    const s = sl.createServerlessApp({ secret: 'test-secret', wrongPasswordDelayMs: 0, blob, ...options }).listen(0, '127.0.0.1');
+    await new Promise((ok) => s.once('listening', ok));
+    return { s, url: 'http://127.0.0.1:' + s.address().port };
+  };
+  const signIn = async (app, password) => {
+    const x = await fetch(app.url + '/api/login', { method: 'POST', headers: { 'X-Tracker': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Asha', password }) });
+    return { status: x.status, cookie: x.status === 200 ? x.headers.getSetCookie()[0].split(';')[0] : '' };
+  };
+  const call = (app, cookie, method, url, body, headers = {}) => fetch(app.url + url, { method, headers: { Cookie: cookie, 'X-Tracker': '1', 'Content-Type': 'application/octet-stream', ...headers }, body });
+  const noPassword = await startSl({ password: '' });
+  const info0 = await (await fetch(noPassword.url + '/api/info')).json();
+  assert.deepStrictEqual([info0.storage, info0.storageNeedsPassword], ['browser', true], 'with no password nothing is stored where others could read it');
+  const open0 = await signIn(noPassword);
+  assert.strictEqual((await call(noPassword, open0.cookie, 'GET', '/api/store?key=portals')).status, 404);
+  noPassword.s.close();
+
+  const locked = await startSl({ password: 'Office-pass-1' });
+  assert.strictEqual((await (await fetch(locked.url + '/api/info')).json()).storage, 'cloud');
+  assert.strictEqual((await (await fetch(locked.url + '/api/session')).json()).requirePassword, true);
+  assert.deepStrictEqual([(await signIn(locked)).status, (await signIn(locked, 'office-pass-1')).status], [401, 401]);
+  assert.strictEqual((await call(locked, open0.cookie, 'GET', '/api/seed')).status, 401, 'a cookie from the version without a password does not get in');
+  assert.strictEqual((await call(locked, '', 'GET', '/api/store?key=portals')).status, 401);
+  const me = await signIn(locked, 'Office-pass-1');
+  assert.strictEqual(me.status, 200);
+  const key = '/api/store?key=' + encodeURIComponent('news:2026-01-02');
+  const packed = (v) => zlib.gzipSync(JSON.stringify(v));
+  assert.strictEqual((await call(locked, me.cookie, 'GET', key)).status, 204, 'nothing stored yet');
+  assert.strictEqual((await call(locked, me.cookie, 'PUT', key, packed({ items: ['one'] }))).status, 200);
+  assert.strictEqual((await call(locked, me.cookie, 'PUT', key, packed({ items: ['two'] }))).status, 200, 'saving again replaces it');
+  assert.ok(blob.files.has('tracker/news/2026-01-02.json.gz'));
+  const back = Buffer.from(await (await call(locked, me.cookie, 'GET', key)).arrayBuffer());
+  assert.deepStrictEqual(JSON.parse(zlib.gunzipSync(back).toString()), { items: ['two'] });
+  assert.deepStrictEqual(await (await call(locked, me.cookie, 'GET', '/api/store-keys')).json(), ['news:2026-01-02']);
+  for (const bad of ['../secret', 'settings', 'news:../../x', 'results:2026-1-2']) assert.strictEqual((await call(locked, me.cookie, 'PUT', '/api/store?key=' + encodeURIComponent(bad), packed({}))).status, 400, bad);
+  assert.strictEqual((await call(locked, me.cookie, 'PUT', key, Buffer.from('not gzip'))).status, 400);
+  assert.strictEqual((await fetch(locked.url + key, { method: 'DELETE', headers: { Cookie: me.cookie } })).status, 403, 'not sent by the tracker\'s own page');
+  assert.strictEqual((await call(locked, me.cookie, 'DELETE', key)).status, 200);
+  assert.strictEqual((await call(locked, me.cookie, 'GET', key)).status, 204);
+  const zipped = await call(locked, me.cookie, 'POST', '/api/report', packed({ results: day }));
+  assert.ok(zipped.status === 200 && /spreadsheetml/.test(zipped.headers.get('content-type')), 'the report is also made from compressed results');
+  for (let i = 0; i < 10; i++) await signIn(locked, 'wrong');
+  assert.strictEqual((await signIn(locked, 'Office-pass-1')).status, 429, 'locked out after ten wrong passwords');
+  locked.s.close();
+  step('online version: password required (and lock-out); shared Vercel storage only with a password; save, read, replace, list, delete; only the tracker\'s own files');
+
   server.close(); smtp.close(); [A, B, C, D, E].forEach((x) => x.close());
   console.log('\nALL CHECKS PASSED');
   process.exit(0);

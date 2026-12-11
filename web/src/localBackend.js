@@ -1,12 +1,13 @@
 // The tracker's data layer on Vercel. The server there keeps nothing (no disk, no scheduler), so this module does what the local
 // server does, inside the browser:
-//   - news, results, operator decisions and the portal list are stored in IndexedDB (localDb.js);
+//   - news, results, operator decisions and the portal list are stored in the tracker's Vercel storage when it is set up, shared by
+//     every computer, and otherwise in this browser (localDb.js);
 //   - "Run check" is driven from here: the portals are sent to the Vercel function in small batches (a few in flight at a time,
 //     each batch finishing well inside the function's time limit) and the rows that come back are put together into the day's results;
 //   - the Excel report is made by the function from those results and downloaded.
 // The page's components do not know the difference: they call api('api/...') and get the same answers as from the local server.
 import { serverApi } from './http.js';
-import { dbGet, dbSet, dbKeys, storage } from './localDb.js';
+import { dbGet, dbSet, dbKeys, storage, gzip, forget } from './localDb.js';
 
 export const NOT_LOCAL = Symbol('handled by the server');
 const APP_DOMAINS = ['phonepe.com', 'sharechat.com', 'public.app', 'dailyhunt.in'];
@@ -66,17 +67,19 @@ async function operator() {
   if (!operatorName) { try { operatorName = (await serverApi('api/session')).operator || 'Operator'; } catch { operatorName = 'Operator'; } }
   return operatorName;
 }
-async function getPortals() {
-  let list = await dbGet('portals');
+const LATEST = { fresh: true }; // read before changing: another computer may have changed it
+
+async function getPortals(opts) {
+  let list = await dbGet('portals', opts);
   if (!list || !list.length) { list = await serverApi('api/seed'); await dbSet('portals', list); } // the empanelled list, with what is known about each portal
   return list;
 }
-const getNews = async (date) => (await dbGet(`news:${date}`)) || { date, items: [] };
-const getResults = (date) => dbGet(`results:${date}`);
-const getReviews = async (date) => (await dbGet(`reviews:${date}`)) || [];
+const getNews = async (date, opts) => (await dbGet(`news:${date}`, opts)) || { date, items: [] };
+const getResults = (date, opts) => dbGet(`results:${date}`, opts);
+const getReviews = async (date, opts) => (await dbGet(`reviews:${date}`, opts)) || [];
 
 async function upsertPortal(input) {
-  const list = await getPortals();
+  const list = await getPortals(LATEST);
   const { domain, name, flag } = normDomain(input.domain);
   if (!domain) throw fail("Enter the portal's web address, for example lalluram.com");
   const clash = list.find((p) => p.domain === domain && p.id !== input.id);
@@ -91,7 +94,7 @@ async function upsertPortal(input) {
 
 async function importPortals(raw) {
   const parsed = await serverApi('api/parse-portals', { method: 'POST', raw }); // the function reads the Excel file
-  const old = new Map((await getPortals()).map((p) => [p.domain, p]));
+  const old = new Map((await getPortals(LATEST)).map((p) => [p.domain, p]));
   const list = parsed.map((x, i) => { const was = old.get(x.domain); return { id: i + 1, domain: x.domain, name: x.name, flag: x.flag, type: APP_DOMAINS.includes(x.domain) ? 'app' : 'news', active: was ? was.active : true, endpoints: was ? was.endpoints : {}, base: was ? was.base : '', discoveredAt: was ? was.discoveredAt : '', error: was ? was.error : '', errorKind: was ? was.errorKind || '' : '', dv: was ? was.dv || 0 : 0 }; });
   await dbSet('portals', list);
   const keep = new Set(list.map((p) => p.domain));
@@ -101,7 +104,7 @@ async function importPortals(raw) {
 async function saveNewsItem(date, item) {
   const err = validateNews(item);
   if (err) throw fail(err);
-  const news = await getNews(date);
+  const news = await getNews(date, LATEST);
   const clean = {
     code: item.code, title: (item.title || item.code).trim(), headline: item.headline.trim(), text: (item.text || '').trim(), url: (item.url || '').trim(),
     issuedAt: item.issuedAt, mustRule: item.mustRule === 'all' ? 'all' : 'any',
@@ -120,10 +123,10 @@ const say = (line) => { job.line = line; job.log = [...job.log, line].slice(-200
 
 async function startRun({ date, limit, only }) {
   if (job.running) throw fail('Another run is in progress.', 409);
-  const news = await getNews(date);
+  const news = await getNews(date, LATEST);
   if (!news.items.length) throw fail('No news has been added for this day yet.');
-  const prev = await getResults(date);
-  let targets = (await getPortals()).filter((p) => p.active);
+  const prev = await getResults(date, LATEST);
+  let targets = (await getPortals(LATEST)).filter((p) => p.active);
   if (only === 'failed') {
     if (!prev) throw fail('There are no results for this day yet. Run the full check first.');
     if (prev.news.map((n) => n.code).sort().join() !== news.items.map((n) => n.code).sort().join()) throw fail('The news list changed after the last run. Run the full check instead.');
@@ -177,9 +180,6 @@ async function runLoop({ date, news, prev, targets, only }) {
   if (again.length) { Object.assign(job, { done: 0, total: again.length }); setPhase('retrying'); say(`${again.length} portals could not be reached. Trying them again`); await sleep(3000); await send(again, 'Trying again', 'retrying'); }
 
   setPhase('report'); say('Putting the results together');
-  const portals = await getPortals();
-  for (const p of portals) { const q = learned.get(p.id); if (q) Object.assign(p, { endpoints: q.endpoints, base: q.base, error: q.error, errorKind: q.errorKind, dv: q.dv, discoveredAt: new Date().toISOString() }); }
-  await dbSet('portals', portals); // what was learned about each portal's feeds and search box is kept for the next check
   const merged = only === 'failed' && prev ? prev.rows.map((r) => rows.get(r.portalId) || r) : [...rows.values()];
   merged.sort((a, b) => a.portalId - b.portalId);
   const seconds = Math.round((Date.now() - started) / 1000);
@@ -190,7 +190,19 @@ async function runLoop({ date, news, prev, targets, only }) {
     runs: [...((prev && prev.runs) || []), { at: new Date().toISOString(), kind: only === 'failed' ? 'manual (retry)' : 'manual', portals: merged.length, seconds, phases: { crawl: seconds } }].slice(-20),
     shared: (prev && prev.shared) || null, shareError: '',
   };
-  await dbSet(`results:${date}`, results);
+  // saved with a few tries: minutes of checking must not be lost to one failed request
+  for (let attempt = 1; ; attempt++) {
+    try { await dbSet(`results:${date}`, results); break; } catch (e) {
+      if (attempt >= 3 || e.status === 401) throw new Error(`The check finished but the results could not be saved: ${e.message}`);
+      await sleep(3000 * attempt);
+    }
+  }
+  // what was learned about each portal's feeds and search box is kept for the next check (if this fails it is simply learned again)
+  try {
+    const portals = await getPortals(LATEST);
+    for (const p of portals) { const q = learned.get(p.id); if (q) Object.assign(p, { endpoints: q.endpoints, base: q.base, error: q.error, errorKind: q.errorKind, dv: q.dv, discoveredAt: new Date().toISOString() }); }
+    await dbSet('portals', portals);
+  } catch { /* not worth failing the check for */ }
 }
 
 // ---------------------------------------------------------------- the pages' questions
@@ -201,7 +213,7 @@ async function state(date) {
   const results = await getResults(d);
   const reviews = await getReviews(d);
   return {
-    mode: 'serverless', serverless: true, storagePersistent: storage.persistent, today, date: d,
+    mode: 'serverless', serverless: true, storageCloud: storage.cloud, storageNeedsPassword: storage.needsPassword, storagePersistent: storage.persistent, today, date: d,
     dates: [...new Set([today, ...resultDates])].sort().reverse(), operator: await operator(), news: (await getNews(d)).items,
     results: results ? applyReviews(structuredClone(results), reviews) : null, job: jobView(),
     schedule: { runTimes: [], finalTime: '', lastRun: '', next: 'on demand', finalDoneToday: false, retryAfter: '' },
@@ -211,19 +223,17 @@ async function state(date) {
 
 async function history() {
   const dates = new Set([...(await dbKeys('results:')).map((k) => String(k).slice(8)), ...(await dbKeys('news:')).map((k) => String(k).slice(5))]);
-  const out = [];
-  for (const date of [...dates].sort().reverse()) {
+  return Promise.all([...dates].sort().reverse().map(async (date) => {
     const items = (await getNews(date)).items;
     const res = await getResults(date);
-    if (!res) { out.push({ date, results: false, newsCount: items.length, codes: items.map((n) => n.code), news: [], runs: [], shared: null, portals: 0, unreachable: 0, generatedAt: '' }); continue; }
+    if (!res) return { date, results: false, newsCount: items.length, codes: items.map((n) => n.code), news: [], runs: [], shared: null, portals: 0, unreachable: 0, generatedAt: '' };
     applyReviews(res, await getReviews(date));
-    out.push({
+    return {
       date, results: true, newsCount: res.news.length, codes: res.news.map((n) => n.code), generatedAt: res.generatedAt, portals: res.rows.length,
       unreachable: res.rows.filter((r) => RETRY.has(r.kind)).length, shared: null, runs: (res.runs || []).slice().reverse(),
       news: res.news.map((n) => { const c = { published: 0, not_sure: 0, not_published: 0, not_checked: 0 }; for (const r of res.rows) { const m = r.results[n.code]; if (m) c[m.status]++; } return { code: n.code, title: n.title, ...c, checked: res.rows.length - c.not_checked }; }),
-    });
-  }
-  return out;
+    };
+  }));
 }
 
 // What the report needs from each result (the rest would only make the request larger than Vercel allows).
@@ -232,8 +242,8 @@ const forReport = (results) => ({ ...results, rows: results.rows.map((r) => ({ p
 export async function downloadReport(date) {
   const results = await getResults(date);
   if (!results) throw new Error('No results for this day.');
-  const body = JSON.stringify({ results: forReport(applyReviews(structuredClone(results), await getReviews(date))) });
-  const r = await fetch('api/report', { method: 'POST', credentials: 'same-origin', headers: { 'X-Tracker': '1', 'Content-Type': 'application/json' }, body });
+  const body = await gzip({ results: forReport(applyReviews(structuredClone(results), await getReviews(date))) }); // compressed: Vercel limits the size of a request
+  const r = await fetch('api/report', { method: 'POST', credentials: 'same-origin', headers: { 'X-Tracker': '1', 'Content-Type': 'application/octet-stream' }, body });
   if (r.status === 401) window.dispatchEvent(new Event('tracker:signedout'));
   if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(e.error || (r.status === 413 ? 'The results are too large for one report. Check fewer portals at a time.' : 'The report could not be made.')); }
   const url = URL.createObjectURL(await r.blob());
@@ -247,7 +257,7 @@ const NOT_ONLINE = 'This is not available in the online (Vercel) version: there 
 export async function localApi(path, { method = 'GET', body, raw } = {}) {
   const [p, qs] = path.split('?');
   const query = new URLSearchParams(qs || '');
-  if (/^api\/(session|login|logout|seed|info)$/.test(p)) { if (/login|logout/.test(p)) operatorName = ''; return NOT_LOCAL; }
+  if (/^api\/(session|login|logout|seed|info)$/.test(p)) { if (/login|logout/.test(p)) { operatorName = ''; forget(); } return NOT_LOCAL; }
   if (p === 'api/state') return state(query.get('date'));
   if (p === 'api/job') return jobView();
   if (p === 'api/history') return history();
@@ -256,14 +266,14 @@ export async function localApi(path, { method = 'GET', body, raw } = {}) {
   if (p === 'api/portals' && method === 'POST') return upsertPortal(body || {});
   if (p === 'api/portals/import') return importPortals(raw);
   const del = /^api\/portals\/(\d+)$/.exec(p);
-  if (del && method === 'DELETE') { const list = await getPortals(); const next = list.filter((x) => x.id !== Number(del[1])); if (next.length === list.length) throw fail('Portal not found.'); await dbSet('portals', next); return { deleted: true }; }
+  if (del && method === 'DELETE') { const list = await getPortals(LATEST); const next = list.filter((x) => x.id !== Number(del[1])); if (next.length === list.length) throw fail('Portal not found.'); await dbSet('portals', next); return { deleted: true }; }
   if (p === 'api/news' && method === 'POST') return saveNewsItem(body.date, body.item || {});
   const delNews = /^api\/news\/(\d{4}-\d\d-\d\d)\/(.+)$/.exec(p);
-  if (delNews && method === 'DELETE') { const news = await getNews(delNews[1]); news.items = news.items.filter((x) => x.code !== decodeURIComponent(delNews[2])); await dbSet(`news:${delNews[1]}`, news); return news; }
+  if (delNews && method === 'DELETE') { const news = await getNews(delNews[1], LATEST); news.items = news.items.filter((x) => x.code !== decodeURIComponent(delNews[2])); await dbSet(`news:${delNews[1]}`, news); return news; }
   if (p === 'api/review' && method === 'POST') {
     const b = body || {};
     if (!['approved', 'rejected', null].includes(b.decision)) throw fail('Decision must be approved, rejected or null.');
-    const list = (await getReviews(b.date)).filter((x) => !(x.code === b.code && x.portalId === b.portalId && x.url === b.url));
+    const list = (await getReviews(b.date, LATEST)).filter((x) => !(x.code === b.code && x.portalId === b.portalId && x.url === b.url));
     if (b.decision) list.push({ code: String(b.code), portalId: Number(b.portalId), url: String(b.url), decision: b.decision, note: String(b.note || '').slice(0, 300), by: await operator(), at: new Date().toISOString() });
     await dbSet(`reviews:${b.date}`, list);
     return { saved: true };

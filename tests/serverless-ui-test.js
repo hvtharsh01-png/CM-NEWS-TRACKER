@@ -15,15 +15,19 @@ const { launch } = require('../server/browser');
 const { serve, NEWS } = require('./fake-portals');
 const { loadConfig } = require('../server/util');
 const { createServerlessApp } = require('../server/serverless');
+const { fakeBlob } = require('./fake-blob');
+const PASSWORD = 'Office-pass-1';
 
-(async () => {
+// cloud: false = each browser keeps its own data; true = Vercel storage shared by every computer, behind a password
+async function flow(cloud) {
+  const blob = fakeBlob();
   const dist = path.join(__dirname, '..', 'web', 'dist-serverless');
   if (!fs.existsSync(path.join(dist, 'index.html'))) throw new Error('Build the Vercel version of the page first:  cd web && npm run build:serverless-test');
   const A = await serve({ kind: 'sitemap' });
   const D = await serve({ kind: 'sitemap', only: ['/chhattisgarh/stray-mention.html', '/chhattisgarh/unrelated.html'] });
   const E = await serve({ kind: 'html' });
   const app = express();
-  app.use(createServerlessApp({ cfg: { crawl: { allowPrivateAddresses: true } }, secret: 'test-secret' }));
+  app.use(createServerlessApp({ cfg: { crawl: { allowPrivateAddresses: true } }, secret: 'test-secret', wrongPasswordDelayMs: 0, password: cloud ? PASSWORD : '', blob: cloud ? blob : undefined }));
   app.use(express.static(dist));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((r) => server.once('listening', r));
@@ -40,6 +44,14 @@ const { createServerlessApp } = require('../server/serverless');
   await page.goto(base + '#portals');
   await page.waitForSelector('button:has-text("Sign in")');
   await page.fill('#login-name', 'Asha Verma');
+  assert.strictEqual(await page.locator('#login-password').count(), cloud ? 1 : 0, 'a password is asked for only when one is set');
+  if (cloud) {
+    await page.fill('#login-password', 'guess');
+    await page.click('button:has-text("Sign in")');
+    await page.waitForSelector('text=The password is not correct.');
+    errors.length = 0; // that refusal (HTTP 401) is the expected one
+    await page.fill('#login-password', PASSWORD);
+  }
   await page.click('button:has-text("Sign in")');
   await page.waitForSelector('h2:has-text("592 empanelled portals")');
   assert.ok((await page.textContent('body')).includes('ready to crawl'), 'the shipped list already says which portals can be read');
@@ -76,6 +88,7 @@ const { createServerlessApp } = require('../server/serverless');
   // Schedule page: nothing to schedule here, the check runs when "Run check" is clicked
   await page.click('a[href="#schedule"]');
   await page.waitForSelector('h2:has-text("On demand")');
+  assert.ok((await page.textContent('body')).includes(cloud ? 'every computer that signs in sees them' : 'on this computer only'), 'the page says where the data is kept');
   assert.ok(!(await page.locator('h2:has-text("Automatic schedule")').isVisible()), 'no schedule in the online version');
   assert.ok(!(await page.locator('h2:has-text("Share results by e-mail")').isVisible()), 'no e-mail in the online version');
   await page.click('button:has-text("Run check")');
@@ -125,7 +138,26 @@ const { createServerlessApp } = require('../server/serverless');
   assert.ok(await page.locator('text=Approved by Asha Verma').count(), 'the decision survived the reload');
   assert.deepStrictEqual(errors, []);
 
+  // a second computer: with Vercel storage it sees the same results and decision; without it, it sees nothing
+  const other = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
+  other.on('pageerror', (e) => errors.push(String(e)));
+  await other.goto(base + '#history');
+  await other.fill('#login-name', 'Ravi');
+  if (cloud) await other.fill('#login-password', PASSWORD);
+  await other.click('button:has-text("Sign in")');
+  await other.waitForSelector('h2:has-text("Previous days and checks")');
+  if (cloud) {
+    await other.locator('tbody tr:has-text("TEST-01")').locator('button:has-text("Open")').click();
+    await other.waitForSelector('h2:has-text("Published on 3 of 3 portals checked")');
+    await other.waitForSelector('text=Approved by Asha Verma');
+    assert.ok(blob.files.size >= 4 && [...blob.files.keys()].every((k) => k.startsWith('tracker/')), [...blob.files.keys()].join());
+  } else {
+    await other.waitForSelector('text=Nothing yet');
+  }
+  assert.deepStrictEqual(errors, []);
+
   await browser.close(); server.close(); A.close(); D.close(); E.close();
-  console.log('VERCEL-VERSION UI CHECKS PASSED: sign-in, shipped portal list, Excel list import, news kept in the browser, Run check driven by the page in batches, report shown by itself, decision, Excel downloaded, History, reload');
-  process.exit(0);
-})().catch((e) => { console.error('VERCEL-VERSION UI TEST FAILED:', e); process.exit(1); });
+  console.log(`VERCEL-VERSION UI CHECKS PASSED (${cloud ? 'shared Vercel storage with a password; a second computer sees the same data' : 'browser storage; a second computer sees nothing'}): sign-in, portal list, Excel list import, news, Run check, report shown by itself, decision, Excel download, History, reload`);
+}
+
+(async () => { await flow(false); await flow(true); process.exit(0); })().catch((e) => { console.error('VERCEL-VERSION UI TEST FAILED:', e); process.exit(1); });

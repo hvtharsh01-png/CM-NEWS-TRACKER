@@ -149,7 +149,8 @@ export default function App() {
           {READ_ONLY && <span className="tag">Read-only copy</span>}
         </header>
         <main className="page">
-          {state.serverless && state.storagePersistent === false && <Banner kind="warn">This browser is not keeping data (a private window?). The news and results last only until this tab is closed.</Banner>}
+          {state.storageNeedsPassword && <Banner kind="warn">Vercel storage is connected but no password is set, so everything is still saved in this browser only. In Vercel, add the environment variable <b>APP_PASSWORD</b> and redeploy.</Banner>}
+          {state.serverless && !state.storageCloud && state.storagePersistent === false && <Banner kind="warn">This browser is not keeping data (a private window?). The news and results last only until this tab is closed.</Banner>}
           {READ_ONLY && tab !== 'results' && <div className="banner"><Icon name="info" />This is a read-only copy. Saving and running work when the tracker runs on your server.</div>}
           {notice && !running && <DoneNotice notice={notice} state={state} goDay={pickDay} onClose={() => setNotice(null)} />}
           {tab === 'results' && <Results {...view} />}

@@ -15,6 +15,7 @@
     "test:serverless": "cd web && npm run build:serverless-test && cd .. && node tests/serverless-ui-test.js"
   },
   "dependencies": {
+    "@vercel/blob": "^2.9.0",
     "cheerio": "1.0.0",
     "exceljs": "4.4.0",
     "express": "4.22.3",

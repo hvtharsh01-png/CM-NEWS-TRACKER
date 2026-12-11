@@ -43,7 +43,7 @@ export default function Schedule({ state, reload, goDay, setState }) {
       {SERVERLESS && (
         <section className="card">
           <h2><Icon name="zap" />On demand</h2>
-          <p className="muted">This online version has no schedule: a check runs when you click <b>Run check</b>. The page sends the portals to the server in small groups, shows the progress, and puts the results together here. The news, results and your decisions are kept in this browser on this computer; <b>Download Excel</b> saves the report. There are no photos and no e-mail in this version.</p>
+          <p className="muted">This online version has no schedule: a check runs when you click <b>Run check</b>. The page sends the portals to the server in small groups, shows the progress, and puts the results together here. {state.storageCloud ? 'The news, results and decisions are saved in the tracker\'s Vercel storage, so every computer that signs in sees them.' : 'The news, results and your decisions are kept in this browser on this computer only.'} <b>Download Excel</b> saves the report. There are no photos and no e-mail in this version.</p>
         </section>
       )}
       <div className="grid-2">

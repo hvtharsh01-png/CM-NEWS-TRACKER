@@ -175,13 +175,30 @@ to run under a normal Windows account instead of SYSTEM (Task Scheduler, task pr
 
 ## The online version (Vercel)
 
-The same code also runs on Vercel, for use from any browser without installing anything. Vercel keeps no files and runs no
-schedule, so this version works differently:
+The same code also runs on Vercel, for use from any browser without installing anything.
+
+### Setting it up
+
+1. In Vercel, import this repository. Nothing to configure: `vercel.json` has the settings.
+2. In the project, open **Storage → Create Storage → Blob**, choose **Private**, and create it. Vercel connects it to the project by itself.
+3. Under **Settings → Environment Variables**, add `APP_PASSWORD` with a password of your choice (a long one).
+4. **Redeploy** (Deployments → the latest one → Redeploy), so the new storage and password take effect.
+
+With both 2 and 3 done, the news, results, decisions and portal list are saved in Vercel and **every computer that signs in sees
+them**. If either is missing, the tracker still works, but each browser keeps its own copy (IndexedDB); if the store is connected
+without a password the page says so. Shared storage is never switched on without a password, because anyone with the link could
+then read and change the results.
+
+Optional: `SESSION_SECRET` (any long random text) is mixed into the key that signs the sign-in cookie.
+
+### How it differs from the server version
+
+Vercel runs no schedule and keeps no ordinary files, so:
 
 | | Server version (this PC or the department's server) | Online version (Vercel) |
 |---|---|---|
 | Starting a check | Schedule (10:00, 13:00, 16:00, final 17:30) or **Run check** | **Run check** only: the page sends the portals to the server in groups of 8, five groups at a time, and puts the results together. Keep the tab open until it finishes (about 5 to 10 minutes) |
-| Where the news, results and decisions are kept | Files in the `data` folder | **In the browser** (IndexedDB) of the computer that ran the check. They survive closing the tab and restarting the PC; they are not shared with other computers or browsers |
+| Where the news, results and decisions are kept | Files in the `data` folder | Vercel Blob (private), shared; or the browser, if Blob and a password are not set up |
 | Excel report | Saved on the server; photos included | Made on request and **downloaded** to the computer; no photos |
 | Photos, e-mail, automatic cleanup, schedule | Yes | Not available |
 | Portals that block ordinary requests | Read through a browser | Marked Not checked (there is no Chrome on Vercel) |
@@ -189,18 +206,21 @@ schedule, so this version works differently:
 How it works: `api/index.js` is the function (`server/serverless.js`), `vercel.json` sets its time limit (60 s), the Mumbai region
 and the build (`web`, built with `vite build --mode serverless`). The matching, crawling and report code is the same as the server's.
 A group of portals is limited to about 38 s, so it always finishes inside the limit; a portal that needs longer is marked
-Not checked and is tried again at the end of the check.
+Not checked and is tried again at the end of the check. Stored files are gzipped JSON under `tracker/` (`server/cloudStore.js`).
 
-To deploy: import the repository in Vercel (nothing to configure; `vercel.json` has the settings). Optional settings:
-`SESSION_SECRET` (any long random text) makes the sign-in cookie private to your deployment. Turn on Vercel's
-**Deployment Protection** (password) if the page should not be open to anyone with the link: sign-in on this version is only a name,
-and the function reads web pages on request.
+### Limits to know
 
-Limits to know: Vercel's free (Hobby) plan is meant for personal, non-commercial use and has monthly usage caps; check them for your
-use. The portals are read from Vercel's servers, so a portal that blocks data-centre addresses will show as Not checked even though
-it opens from an office computer. Keep the browser tab open during a check: closing it stops the check, and the partial work is lost.
+- Vercel's free (Hobby) plan is meant for personal, non-commercial use; check whether it fits your use.
+- Free Blob allowance per month: 1 GB stored, 2,000 writes and listings, 10,000 reads, 10 GB transfer. If it is exceeded, Vercel
+  blocks the storage for up to 30 days instead of charging. Normal daily use of one office is well inside it.
+- If two people change the same day's news or decisions within a few seconds of each other, the later save wins.
+- The portals are read from Vercel's servers, so a portal that blocks data-centre addresses shows as Not checked even though it
+  opens from an office computer.
+- Keep the browser tab open during a check: closing it stops the check, and the partial work is lost.
+- Vercel's own Password Protection is not part of the free plan; `APP_PASSWORD` is the tracker's own password. Everyone shares it.
 
-Test it with `npm run test:serverless` (builds the online page and clicks through it against the function).
+Test it with `npm run test:serverless` (builds the online page and clicks through it against the function, with browser storage and
+with shared storage; the Blob store is imitated in memory).
 
 ## For developers
 
