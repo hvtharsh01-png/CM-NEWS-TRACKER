@@ -12,7 +12,7 @@ import Schedule from './Schedule.jsx';
 const TABS = [
   ['results', 'Results', 'grid', 'Which portals published the news'],
   ['history', 'History', 'history', 'Previous days and the checks run on them'],
-  ['news', 'News to track', 'news', 'Enter the day\'s news and its key facts'],
+  ['news', 'News to track', 'news', 'Upload the news Excel or add items, then search the portals for them'],
   ['portals', 'Portals', 'globe', 'The empanelled list'],
   ['schedule', 'Schedule & sharing', 'clock', 'Run times, e-mail, storage'],
 ];

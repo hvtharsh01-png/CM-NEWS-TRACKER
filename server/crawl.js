@@ -322,21 +322,25 @@ async function fromSection(f, url, source = 'section') {
   return headlineLinks($, url).map(({ link, title }) => article(link, title, null, '', source));
 }
 
-// The words to ask a portal's own search for: for every must-have fact the shortest Hindi wording and the shortest Latin wording,
-// leaving out the wordings that name the Chief Minister (they would bring back hundreds of unrelated stories).
+// The words to ask a portal's own search for: for each key fact the shortest Hindi wording and the shortest Latin wording,
+// leaving out the wordings that name the Chief Minister (they would bring back hundreds of unrelated stories). The news items take
+// turns, so that with many items each one still gets searched for.
 const GENERIC_WORD = /साय|साई|\bSai\b|मुख्यमंत्री|Chief Minister|\bCM\b|सीएम/i;
 const DEVANAGARI = /[\u0900-\u097F]/;
 function searchWords(news) {
   const out = [];
   const add = (t) => { if (t && !out.includes(t)) out.push(t); };
-  for (const n of news) {
-    for (const x of (n.facts || []).filter((f) => f.must)) {
-      const ok = x.aliases.filter((a) => !GENERIC_WORD.test(a));
-      const short = (list) => list.slice().sort((a, b) => a.length - b.length)[0];
+  // facts with a Hindi spelling first: an English label such as "GUMLA ACCIDENT" rarely finds anything
+  const keys = news.map((n) => (n.keyFacts || []).slice().sort((a, b) => b.aliases.some((x) => DEVANAGARI.test(x)) - a.aliases.some((x) => DEVANAGARI.test(x))));
+  const short = (list) => list.slice().sort((a, b) => a.length - b.length)[0];
+  for (let turn = 0; keys.some((k) => k[turn]); turn++) {
+    for (const k of keys) {
+      if (!k[turn]) continue;
+      const ok = k[turn].aliases.filter((a) => !GENERIC_WORD.test(a));
       add(short(ok.filter((a) => DEVANAGARI.test(a)))); add(short(ok.filter((a) => !DEVANAGARI.test(a))));
     }
   }
-  return out.slice(0, 12);
+  return out.slice(0, Math.min(24, Math.max(12, news.length * 2)));
 }
 
 // Download one article page; keep its headline, publish time and body paragraphs.
@@ -374,7 +378,7 @@ async function collect(f, portal, since, until, cfg, seen, news = []) {
   for (const c of ep.categories || []) jobs.push(['category page', fromSection(f, c)]);
   const words = news.length ? searchWords(news) : [];
   if (ep.wp) for (const w of words) jobs.push([`WordPress search "${w}"`, fromWpSearch(f, ep.wp, w, since, until)]);
-  else if (ep.search) for (const w of [...words.filter((x) => DEVANAGARI.test(x)), ...words.filter((x) => !DEVANAGARI.test(x))].slice(0, 6)) jobs.push([`search "${w}"`, fromSection(f, ep.search + encodeURIComponent(w), 'search')]);
+  else if (ep.search) for (const w of [...words.filter((x) => DEVANAGARI.test(x)), ...words.filter((x) => !DEVANAGARI.test(x))].slice(0, Math.min(12, Math.max(6, news.length)))) jobs.push([`search "${w}"`, fromSection(f, ep.search + encodeURIComponent(w), 'search')]);
   const got = await Promise.all(jobs.map((j) => j[1].catch(() => null)));
   let unreachable = 0;
   jobs.forEach(([key], i) => {
@@ -387,7 +391,7 @@ async function collect(f, portal, since, until, cfg, seen, news = []) {
 
   const rUrl = new RegExp(nfc(cfg.regionUrl), 'i');
   const rTitle = new RegExp(nfc(cfg.regionTitle), 'i');
-  const hit = (a) => news.some((n) => n.facts.some((x) => x.must && x.in(`${a.title} ${safeDecode(a.url)}`)));
+  const hit = (a) => news.some((n) => n.keyFacts.some((x) => x.in(`${a.title} ${safeDecode(a.url)}`)));
   const inWindow = (a) => !a.published || (a.published >= since && a.published <= until);
   const priority = (a) => (hit(a) ? -1 : a.source === 'section' || a.source === 'search' ? 0 : rUrl.test(a.url) ? 1 : rTitle.test(a.title) ? 2 : 3);
 

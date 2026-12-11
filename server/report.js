@@ -214,7 +214,7 @@ async function buildExcel(results, { photos = true, buffer = false } = {}) {
 
   // Details
   const wd = wb.addWorksheet('Details');
-  head(wd, 1, ['S.No.', 'Portal', 'News code', 'Status', 'Headline on portal', 'Link', 'Published on portal', 'Key facts found', 'Reviewed by', 'Photo file(s)', 'How it was checked'],
+  head(wd, 1, ['S.No.', 'Portal', 'DPR ID', 'Status', 'Headline on portal', 'Link', 'Published on portal', 'Keywords found', 'Reviewed by', 'Photo file(s)', 'How it was checked'],
     [7, 28, 16, 22, 50, 50, 20, 40, 22, 34, 50]);
   r = 2;
   for (const row of results.rows) {

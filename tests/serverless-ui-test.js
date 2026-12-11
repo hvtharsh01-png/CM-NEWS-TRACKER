@@ -16,6 +16,7 @@ const { serve, NEWS } = require('./fake-portals');
 const { loadConfig } = require('../server/util');
 const { createServerlessApp } = require('../server/serverless');
 const { fakeBlob } = require('./fake-blob');
+const { enterNews, uploadAndSearch } = require('./news-steps');
 const PASSWORD = 'Office-pass-1';
 
 // cloud: false = each browser keeps its own data; true = Vercel storage shared by every computer, behind a password
@@ -65,25 +66,8 @@ async function flow(cloud) {
   await page.waitForSelector('h2:has-text("3 empanelled portals")');
   assert.strictEqual(await page.locator('tbody tr').count(), 3);
 
-  // news to track (kept in this browser)
-  await page.click('a[href="#news"]');
-  await page.fill('#f-code', NEWS.code);
-  await page.fill('#f-time', new Date(new Date(NEWS.issuedAt).getTime() + 5.5 * 3600e3).toISOString().slice(0, 16));
-  await page.fill('#f-title', NEWS.title);
-  await page.fill('#f-headline', NEWS.headline);
-  await page.fill('#f-text', NEWS.text);
-  await page.click('button:has-text("Save news")');
-  await page.waitForSelector('.msg.err');                                   // three empty facts: refused with a reason
-  assert.ok((await page.textContent('.msg.err')).includes('key facts'));
-  errors.length = 0;
-  for (let i = 3; i < NEWS.facts.length; i++) await page.click('button:has-text("Add a fact")');
-  for (const [i, f] of NEWS.facts.entries()) {
-    await page.fill(`#fact-label-${i}`, f.label); await page.fill(`#fact-aliases-${i}`, f.aliases.join(', '));
-    await page.setChecked(`#fact-must-${i}`, f.must);
-  }
-  await page.click('button:has-text("Save news")');
-  await page.waitForSelector('.msg.good');
-  await page.waitForSelector(`.news-item:has-text("${NEWS.code}")`);
+  // news to track: the five fields
+  await enterNews(page, errors);
 
   // Schedule page: nothing to schedule here, the check runs when "Run check" is clicked
   await page.click('a[href="#schedule"]');
@@ -138,6 +122,13 @@ async function flow(cloud) {
   assert.ok(await page.locator('text=Approved by Asha Verma').count(), 'the decision survived the reload');
   assert.deepStrictEqual(errors, []);
 
+  // Excel upload, then a search for one ticked item only: the first news keeps its result and the decision
+  await uploadAndSearch(page);
+  await page.click(`.news-tab:has-text("${NEWS.code}")`);
+  await page.waitForSelector('text=Approved by Asha Verma');
+  await page.waitForSelector('h2:has-text("Published on 3 of 3 portals checked")');
+  assert.deepStrictEqual(errors, []);
+
   // a second computer: with Vercel storage it sees the same results and decision; without it, it sees nothing
   const other = await (await browser.newContext({ viewport: { width: 1400, height: 900 } })).newPage();
   other.on('pageerror', (e) => errors.push(String(e)));
@@ -157,7 +148,7 @@ async function flow(cloud) {
   assert.deepStrictEqual(errors, []);
 
   await browser.close(); server.close(); A.close(); D.close(); E.close();
-  console.log(`VERCEL-VERSION UI CHECKS PASSED (${cloud ? 'shared Vercel storage with a password; a second computer sees the same data' : 'browser storage; a second computer sees nothing'}): sign-in, portal list, Excel list import, news, Run check, report shown by itself, decision, Excel download, History, reload`);
+  console.log(`VERCEL-VERSION UI CHECKS PASSED (${cloud ? 'shared Vercel storage with a password; a second computer sees the same data' : 'browser storage; a second computer sees nothing'}): sign-in, portal list, Excel list import, news, news Excel upload with ticked search, Run check, report shown by itself, decision, Excel download, History, reload`);
 }
 
 (async () => { await flow(false); await flow(true); process.exit(0); })().catch((e) => { console.error('VERCEL-VERSION UI TEST FAILED:', e); process.exit(1); });

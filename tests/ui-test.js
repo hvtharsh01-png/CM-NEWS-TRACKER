@@ -10,6 +10,7 @@ process.env.TRACKER_DATA = fs.mkdtempSync(path.join(os.tmpdir(), 'tracker-ui-'))
 process.env.TRACKER_QUIET = '1';
 const { launch } = require('../server/browser');
 const { serve, NEWS } = require('./fake-portals');
+const { enterNews, uploadAndSearch } = require('./news-steps');
 const { loadConfig, ist } = require('../server/util');
 const store = require('../server/store');
 const { createApp } = require('../server/app');
@@ -67,25 +68,8 @@ const { createApp } = require('../server/app');
   }
   assert.strictEqual(await page.locator('tbody tr').count(), 2);
 
-  // News to track: fill the form
-  await page.click('a[href="#news"]');
-  await page.fill('#f-code', NEWS.code);
-  await page.fill('#f-time', ist(new Date(NEWS.issuedAt)).local.slice(0, 16));
-  await page.fill('#f-title', NEWS.title);
-  await page.fill('#f-headline', NEWS.headline);
-  await page.fill('#f-text', NEWS.text);
-  await page.click('button:has-text("Save news")');
-  await page.waitForSelector('.msg.err');                                   // three empty facts: refused with a reason
-  assert.ok((await page.textContent('.msg.err')).includes('key facts'));
-  errors.length = 0;                                                          // that refusal (HTTP 400) is the expected one
-  for (let i = 3; i < NEWS.facts.length; i++) await page.click('button:has-text("Add a fact")');
-  for (const [i, f] of NEWS.facts.entries()) {
-    await page.fill(`#fact-label-${i}`, f.label); await page.fill(`#fact-aliases-${i}`, f.aliases.join(', '));
-    await page.setChecked(`#fact-must-${i}`, f.must);
-  }
-  await page.click('button:has-text("Save news")');
-  await page.waitForSelector('.msg.good');
-  await page.waitForSelector(`.news-item:has-text("${NEWS.code}")`);
+  // News to track: the five fields
+  await enterNews(page, errors);
 
   // Run the check from the page and wait for it to finish
   await page.click('a[href="#schedule"]');
@@ -149,6 +133,11 @@ const { createApp } = require('../server/app');
   await page.waitForSelector('h2:has-text("Published on")');
   assert.strictEqual(await page.locator('#date-select').inputValue(), ist().date);
 
+  // Excel upload, then a search for one ticked item only: the other news keeps its result (with the operator's decision)
+  await uploadAndSearch(page);
+  await page.click(`.news-tab:has-text("${NEWS.code}")`);
+  await page.waitForSelector('text=Disapproved by Asha Verma');
+
   // A phone-width screen: nothing sticks out sideways
   await page.setViewportSize({ width: 390, height: 800 });
   assert.ok(!(await page.locator('.rail').isVisible()), 'no rail on a phone');
@@ -159,6 +148,8 @@ const { createApp } = require('../server/app');
   await page.click('.drawer a[href="#news"]');
   await page.waitForSelector('.drawer', { state: 'detached' });
   await page.waitForSelector('h1:has-text("News to track")');
+  const wide = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(wide <= 1, `the news page is ${wide}px too wide at phone width`);
   await page.click('.hamburger'); await page.click('.drawer a[href="#results"]');
   await page.waitForSelector('.drawer', { state: 'detached' });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
@@ -181,6 +172,6 @@ const { createApp } = require('../server/app');
   await page.waitForSelector('.rail-nav');
 
   await browser.close(); server.close(); A.close(); D.close();
-  console.log('UI CHECKS PASSED: login by button, portals and news entered through the forms, run started from the page, approve / undo / disapprove, photo, details, slim rail with hover labels and account menu, phone drawer, sign out and in');
+  console.log('UI CHECKS PASSED: login by button, portals and news entered through the forms, news Excel upload with ticked search, run started from the page, approve / undo / disapprove, photo, details, slim rail with hover labels and account menu, phone drawer, sign out and in');
   process.exit(0);
 })().catch((e) => { console.error('UI TEST FAILED:', e); process.exit(1); });

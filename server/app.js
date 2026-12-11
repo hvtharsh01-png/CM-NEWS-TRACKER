@@ -10,6 +10,8 @@ const runner = require('./runner');
 const cleanup = require('./cleanup');
 const { makeSessions } = require('./session');
 const history = require('./history');
+const { buildItem } = require('./newsFields');
+const { parseNewsExcel } = require('./newsExcel');
 const { buildExcel, sendTest, shareReady } = require('./report');
 const { ROOT, ist } = require('./util');
 
@@ -93,7 +95,7 @@ function createApp(cfg) {
 
   app.get('/api/state', wrap((req) => {
     const today = ist().date;
-    const dates = [...new Set([today, ...store.resultDates()])].sort().reverse();
+    const dates = [...new Set([today, ...store.resultDates(), ...store.newsDates()])].sort().reverse();
     const d = req.query.date ? date(req.query.date) : today; // always today unless a day is asked for: news is entered, and checks run, for the day on screen
     const results = store.getResults(d);
     return {
@@ -109,7 +111,20 @@ function createApp(cfg) {
   app.get('/api/history', wrap(() => history.list()));
 
   // ---- news to track
-  app.post('/api/news', wrap((req) => store.saveNewsItem(date(req.body.date), req.body.item || {})));
+  // fields = { date, topic, link, keywords, dprId } from the page; replaces = the item being edited, if its date or ID changed
+  app.post('/api/news', wrap((req) => {
+    const { fields, replaces } = req.body || {};
+    if (!fields) return store.saveNewsItem(date(req.body.date), req.body.item || {});
+    const saved = store.saveNewsItem(date(fields.date), buildItem(fields));
+    if (replaces && replaces.code && (replaces.date !== fields.date || replaces.code !== buildItem(fields).code)) store.deleteNewsItem(date(replaces.date), String(replaces.code));
+    return saved;
+  }));
+  // an Excel sheet with the columns Date, Topic/Subject, Link, Keywords, DPR ID
+  app.post('/api/news/import', express.raw({ type: '*/*', limit: '5mb' }), wrap(async (req) => {
+    const { items, errors } = await parseNewsExcel(req.body);
+    for (const x of items) store.saveNewsItem(x.date, x.item);
+    return { added: items.map((x) => ({ date: x.date, code: x.item.code })), errors };
+  }));
   app.delete('/api/news/:date/:code', wrap((req) => store.deleteNewsItem(date(req.params.date), req.params.code)));
 
   // ---- portal list
@@ -139,11 +154,13 @@ function createApp(cfg) {
     if (runner.job.running) { const e = new Error('Another run is in progress.'); e.status = 409; throw e; }
     const limit = Number(req.body.limit) || null;
     const only = req.body.only === 'failed' ? 'failed' : null;
+    const codes = Array.isArray(req.body.codes) ? req.body.codes.map(String) : null;
+    if (codes && !store.getNews(d).items.some((i) => codes.includes(i.code))) throw new Error('Tick at least one news item to search for.');
     if (only) {
       const prev = store.getResults(d);
       if (!prev || !prev.rows.some((r) => runner.RETRY_KINDS.has(r.kind))) throw new Error('No portal is waiting for a retry.');
     }
-    runner.exclusive('manual', (progress) => runner.runTracking(cfg, d, { limit, only, kind: 'manual', progress })).catch(() => {});
+    runner.exclusive('manual', (progress) => runner.runTracking(cfg, d, { limit, only, codes, kind: 'manual', progress })).catch(() => {});
     return { started: true };
   }));
   app.get('/api/job', wrap(() => jobView()));

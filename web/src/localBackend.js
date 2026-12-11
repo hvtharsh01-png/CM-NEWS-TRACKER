@@ -34,13 +34,14 @@ function normDomain(raw) {
 }
 
 function validateNews(item) {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/.test(item.code || '')) return 'Code: use 2-31 letters, digits, hyphens or underscores.';
-  if (String(item.headline || '').trim().length < 10) return 'Headline is missing or too short.';
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/.test(item.code || '')) return 'DPR ID: use 2-31 letters, digits, hyphens or underscores.';
+  if (String(item.headline || '').trim().length < 10) return 'Topic/Subject is missing or too short.';
   if (!item.issuedAt || Number.isNaN(new Date(item.issuedAt).getTime())) return 'Release time is missing or not valid.';
   const facts = item.facts || [];
-  if (facts.length < 3) return 'Add at least 3 key facts.';
+  if (item.anchorsNeeded) { if (facts.length < 2 || !facts.some((f) => f.anchor)) return 'Add at least one keyword (a name or a place).'; }
+  else if (facts.length < 3) return 'Add at least 3 key facts.';
   for (const f of facts) if (!String(f.label || '').trim() || !(f.aliases || []).some((a) => String(a).trim())) return 'Every key fact needs a name and at least one wording.';
-  if (!facts.some((f) => f.must)) return 'Mark at least one key fact as must-have.';
+  if (!item.anchorsNeeded && !facts.some((f) => f.must)) return 'Mark at least one key fact as must-have.';
   return null;
 }
 
@@ -101,18 +102,41 @@ async function importPortals(raw) {
   return { portals: list.length, added: list.filter((p) => !old.has(p.domain)).length, removed: [...old.keys()].filter((d) => !keep.has(d)).length };
 }
 
-async function saveNewsItem(date, item) {
+const cleanNews = (item) => {
   const err = validateNews(item);
   if (err) throw fail(err);
-  const news = await getNews(date, LATEST);
-  const clean = {
+  return {
     code: item.code, title: (item.title || item.code).trim(), headline: item.headline.trim(), text: (item.text || '').trim(), url: (item.url || '').trim(),
     issuedAt: item.issuedAt, mustRule: item.mustRule === 'all' ? 'all' : 'any',
-    facts: item.facts.map((f) => ({ label: f.label.trim(), must: !!f.must, aliases: f.aliases.map((a) => String(a).trim()).filter(Boolean) })),
+    facts: item.facts.map((f) => ({ label: f.label.trim(), must: !!f.must, aliases: f.aliases.map((a) => String(a).trim()).filter(Boolean), ...(item.anchorsNeeded ? { anchor: !!f.anchor } : {}) })),
+    ...(item.anchorsNeeded ? { anchorsNeeded: Number(item.anchorsNeeded), keywords: (item.keywords || []).map(String), weak: !!item.weak } : {}),
   };
-  news.items = news.items.filter((x) => x.code !== clean.code).concat(clean);
+};
+// several items of one day in one save (the online storage counts every save)
+async function saveNews(date, items) {
+  const news = await getNews(date, LATEST);
+  for (const item of items.map(cleanNews)) news.items = news.items.filter((x) => x.code !== item.code).concat(item);
   await dbSet(`news:${date}`, news);
   return news;
+}
+async function deleteNews(date, code) {
+  const news = await getNews(date, LATEST);
+  news.items = news.items.filter((x) => x.code !== code);
+  await dbSet(`news:${date}`, news);
+  return news;
+}
+// the five fields typed on the page: the server turns them into what the check searches for
+async function addNews({ fields, replaces, date, item }) {
+  if (!fields) return saveNews(date, [item || {}]);
+  const built = await serverApi('api/build-news', { method: 'POST', body: fields });
+  const saved = await saveNews(fields.date, [built]);
+  if (replaces && replaces.code && (replaces.date !== fields.date || replaces.code !== built.code)) await deleteNews(replaces.date, replaces.code);
+  return saved;
+}
+async function importNews(raw) {
+  const { items, errors } = await serverApi('api/parse-news', { method: 'POST', raw });
+  for (const date of new Set(items.map((x) => x.date))) await saveNews(date, items.filter((x) => x.date === date).map((x) => x.item));
+  return { added: items.map((x) => ({ date: x.date, code: x.item.code })), errors };
 }
 
 // ---------------------------------------------------------------- the check, driven from here
@@ -121,26 +145,31 @@ const jobView = () => ({ ...job, log: job.log.slice(-12) });
 const setPhase = (p) => { if (job.phase !== p) { job.phase = p; job.phaseAt = Date.now(); } };
 const say = (line) => { job.line = line; job.log = [...job.log, line].slice(-200); };
 
-async function startRun({ date, limit, only }) {
+// codes: search only these news items (the ones ticked on the page); the day's earlier results for the others are kept
+async function startRun({ date, limit, only, codes }) {
   if (job.running) throw fail('Another run is in progress.', 409);
-  const news = await getNews(date, LATEST);
-  if (!news.items.length) throw fail('No news has been added for this day yet.');
+  const all = await getNews(date, LATEST);
+  if (!all.items.length) throw fail('No news has been added for this day yet.');
   const prev = await getResults(date, LATEST);
+  const wanted = only === 'failed' && prev ? prev.news.map((n) => n.code) : codes;
+  if (only === 'failed' && prev && !wanted.every((c) => all.items.some((i) => i.code === c))) throw fail('The news list changed after the last run. Run the full check instead.');
+  const news = { ...all, items: wanted ? all.items.filter((i) => wanted.includes(i.code)) : all.items };
+  if (!news.items.length) throw fail('Tick at least one news item to search for.');
+  if (news.items.length > 40) throw fail('Search for at most 40 news items at a time.');
   let targets = (await getPortals(LATEST)).filter((p) => p.active);
   if (only === 'failed') {
     if (!prev) throw fail('There are no results for this day yet. Run the full check first.');
-    if (prev.news.map((n) => n.code).sort().join() !== news.items.map((n) => n.code).sort().join()) throw fail('The news list changed after the last run. Run the full check instead.');
     const ids = new Set(prev.rows.filter((r) => RETRY.has(r.kind)).map((r) => r.portalId));
     if (!ids.size) throw fail('No portal is waiting for a retry.');
     targets = targets.filter((p) => ids.has(p.id));
   }
   if (limit) targets = targets.slice(0, Number(limit));
   Object.assign(job, { running: true, serverless: true, kind: 'manual', date, phase: 'preparing', phaseAt: Date.now(), done: 0, total: targets.length, line: 'Starting', log: [], error: '', startedAt: new Date().toISOString(), finishedAt: '', live: { checked: 0, readable: 0, unreachable: 0 } });
-  runLoop({ date, news, prev, targets, only }).catch((e) => { job.error = e.message || String(e); }).finally(() => { job.running = false; job.phase = ''; job.finishedAt = new Date().toISOString(); });
+  runLoop({ date, all, news, prev, targets, only }).catch((e) => { job.error = e.message || String(e); }).finally(() => { job.running = false; job.phase = ''; job.finishedAt = new Date().toISOString(); });
   return { started: true };
 }
 
-async function runLoop({ date, news, prev, targets, only }) {
+async function runLoop({ date, all, news, prev, targets, only }) {
   const started = Date.now();
   let batch = { size: 8, parallel: 5 };
   try { batch = (await serverApi('api/info')).batch || batch; } catch { /* the defaults */ }
@@ -183,9 +212,19 @@ async function runLoop({ date, news, prev, targets, only }) {
   const merged = only === 'failed' && prev ? prev.rows.map((r) => rows.get(r.portalId) || r) : [...rows.values()];
   merged.sort((a, b) => a.portalId - b.portalId);
   const seconds = Math.round((Date.now() - started) / 1000);
+  // news not searched this time keep what was found for them earlier today
+  const carried = ((prev && prev.news) || []).filter((n) => !items.some((i) => i.code === n.code) && all.items.some((i) => i.code === n.code));
+  if (carried.length) {
+    const before = new Map(prev.rows.map((r) => [r.portalId, r]));
+    for (let i = 0; i < merged.length; i++) {
+      const was = before.get(merged[i].portalId);
+      merged[i] = { ...merged[i], results: { ...merged[i].results, ...Object.fromEntries(carried.map((n) => [n.code, (was && was.results[n.code]) || emptyResult(n)])) } };
+    }
+  }
+  const listed = all.items.map((i) => (items.includes(i) ? { code: i.code, title: i.title, headline: i.headline, url: i.url, issuedAt: i.issuedAt, facts: i.facts.map((x) => ({ label: x.label, must: x.must })) } : carried.find((n) => n.code === i.code))).filter(Boolean);
   const results = {
     date, generatedAt: new Date().toISOString(), window: window || (prev && prev.window) || { since: '', until: '' },
-    news: items.map((i) => ({ code: i.code, title: i.title, headline: i.headline, url: i.url, issuedAt: i.issuedAt, facts: i.facts.map((x) => ({ label: x.label, must: x.must })) })),
+    news: listed,
     rows: merged,
     runs: [...((prev && prev.runs) || []), { at: new Date().toISOString(), kind: only === 'failed' ? 'manual (retry)' : 'manual', portals: merged.length, seconds, phases: { crawl: seconds } }].slice(-20),
     shared: (prev && prev.shared) || null, shareError: '',
@@ -210,11 +249,12 @@ async function state(date) {
   const today = istDate();
   const d = date || today;
   const resultDates = (await dbKeys('results:')).map((k) => String(k).slice(8));
+  const newsDates = (await dbKeys('news:')).map((k) => String(k).slice(5));
   const results = await getResults(d);
   const reviews = await getReviews(d);
   return {
     mode: 'serverless', serverless: true, storageCloud: storage.cloud, storageNeedsPassword: storage.needsPassword, storagePersistent: storage.persistent, today, date: d,
-    dates: [...new Set([today, ...resultDates])].sort().reverse(), operator: await operator(), news: (await getNews(d)).items,
+    dates: [...new Set([today, ...resultDates, ...newsDates])].sort().reverse(), operator: await operator(), news: (await getNews(d)).items,
     results: results ? applyReviews(structuredClone(results), reviews) : null, job: jobView(),
     schedule: { runTimes: [], finalTime: '', lastRun: '', next: 'on demand', finalDoneToday: false, retryAfter: '' },
     settings: { schedule: { runTimes: [], finalTime: '' }, retention: { proofDays: 0, reportDays: 0, resultsDays: 0 }, auth: { requirePassword: false }, share: { enabled: false, when: 'final', to: [], from: '', ready: false, smtp: { host: '', port: 587, secure: false, user: '', pass: '', hasPass: false } } },
@@ -267,9 +307,10 @@ export async function localApi(path, { method = 'GET', body, raw } = {}) {
   if (p === 'api/portals/import') return importPortals(raw);
   const del = /^api\/portals\/(\d+)$/.exec(p);
   if (del && method === 'DELETE') { const list = await getPortals(LATEST); const next = list.filter((x) => x.id !== Number(del[1])); if (next.length === list.length) throw fail('Portal not found.'); await dbSet('portals', next); return { deleted: true }; }
-  if (p === 'api/news' && method === 'POST') return saveNewsItem(body.date, body.item || {});
+  if (p === 'api/news' && method === 'POST') return addNews(body || {});
+  if (p === 'api/news/import') return importNews(raw);
   const delNews = /^api\/news\/(\d{4}-\d\d-\d\d)\/(.+)$/.exec(p);
-  if (delNews && method === 'DELETE') { const news = await getNews(delNews[1], LATEST); news.items = news.items.filter((x) => x.code !== decodeURIComponent(delNews[2])); await dbSet(`news:${delNews[1]}`, news); return news; }
+  if (delNews && method === 'DELETE') return deleteNews(delNews[1], decodeURIComponent(delNews[2]));
   if (p === 'api/review' && method === 'POST') {
     const b = body || {};
     if (!['approved', 'rejected', null].includes(b.decision)) throw fail('Decision must be approved, rejected or null.');

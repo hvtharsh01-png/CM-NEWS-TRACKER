@@ -208,7 +208,7 @@ export default function Results({ state, reload, goDay, setState, openPhoto }) {
                       <tr><td /><td colSpan={6}>
                         <div className="stack" style={{ gap: 10, padding: '4px 0 10px' }}>
                           <div>
-                            <div className="small muted">{m.factsFound.length} of {m.factsTotal} key facts found{m.share != null ? ` · about ${Math.round(m.share * 100)}% of the article is on this news` : ''}</div>
+                            <div className="small muted">{m.factsFound.length} of {m.factsTotal} keywords found{m.share != null ? ` · about ${Math.round(m.share * 100)}% of the article is on this news` : ''}</div>
                             <div className="facts">{item.facts.map((f) => <span key={f.label} className={`fact${m.factsFound.includes(f.label) ? ' hit' : ''}`}>{f.label}</span>)}</div>
                           </div>
                           <div className="small muted">Checked through: {r.method}{r.seconds != null ? ` · ${r.seconds} s` : ''}</div>

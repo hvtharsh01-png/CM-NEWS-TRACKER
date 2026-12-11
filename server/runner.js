@@ -6,7 +6,7 @@ const path = require('path');
 const store = require('./store');
 const { Fetcher, discover, crawlWindow, publicHost, anyReachable } = require('./crawl');
 const { checkPortal: checkOne } = require('./check');
-const { compile } = require('./match');
+const { compile, empty } = require('./match');
 const { takePhotos, launchState } = require('./browser');
 const { buildExcel, sendMail, shareReady } = require('./report');
 const { cleanup } = require('./cleanup');
@@ -81,24 +81,29 @@ async function discoverPortals(cfg, f, { refresh = false, ids = null, progress =
 
 // ---- the run
 // only: 'failed' runs just the portals that could not be reached in the last run of the day.
+// codes: search only these news items (the ones ticked on the page); the day's earlier results for the others are kept.
 // The PC is kept awake for the length of a check (see keepAwake.js).
 async function runTracking(cfg, date, opts = {}) {
   const awake = cfg.keepAwake === false ? null : keepAwake.start();
   try { return await runChecks(cfg, date, opts); } finally { if (awake) awake.stop(); }
 }
-async function runChecks(cfg, date, { limit = null, kind = 'manual', only = null, progress = () => {} } = {}) {
+async function runChecks(cfg, date, { limit = null, kind = 'manual', only = null, codes = null, progress = () => {} } = {}) {
   const started = Date.now();
   job.date = date; // the day being checked (the page may be showing another day)
-  const news = store.getNews(date);
-  if (!news.items.length) throw new Error('No news has been added for this day. Add it under News to track.');
+  const all = store.getNews(date);
+  if (!all.items.length) throw new Error('No news has been added for this day. Add it under News to track.');
+  const prev = store.getResults(date);
+  // a retry searches what the last run searched; otherwise the ticked items, or all of them
+  const wanted = only === 'failed' && prev ? prev.news.map((n) => n.code) : codes;
+  if (only === 'failed' && prev && !wanted.every((c) => all.items.some((i) => i.code === c))) throw new Error('The news list changed after the last run. Run the full check instead.');
+  const news = { ...all, items: wanted ? all.items.filter((i) => wanted.includes(i.code)) : all.items };
+  if (!news.items.length) throw new Error('Tick at least one news item to search for.');
   const compiled = news.items.map(compile);
   const { since, until } = crawlWindow(compiled.map((n) => n.issued), cfg);
-  const prev = store.getResults(date);
 
   let onlyIds = null;
   if (only === 'failed') {
     if (!prev) throw new Error('There are no results for this day yet. Run the full check first.');
-    if (prev.news.map((n) => n.code).sort().join() !== compiled.map((n) => n.code).sort().join()) throw new Error('The news list changed after the last run. Run the full check instead.');
     onlyIds = new Set(prev.rows.filter((r) => RETRY_KINDS.has(r.kind) || (r.kind === undefined && r.results && Object.values(r.results).every((m) => m.status === 'not_checked') && r.type !== 'app')).map((r) => r.portalId));
     if (!onlyIds.size) throw new Error('No portal is waiting for a retry.');
   }
@@ -183,9 +188,17 @@ async function runChecks(cfg, date, { limit = null, kind = 'manual', only = null
     }
   }
 
+  // news not searched this time keep what was found for them earlier today
+  const carried = ((prev && prev.news) || []).filter((n) => !news.items.some((i) => i.code === n.code) && all.items.some((i) => i.code === n.code));
+  if (carried.length) {
+    const before = new Map(prev.rows.map((r) => [r.portalId, r]));
+    for (const row of rows) for (const n of carried) row.results[n.code] = (before.get(row.portalId) && before.get(row.portalId).results[n.code]) || empty(n, 'not_checked');
+  }
+  const listed = all.items.map((i) => (news.items.includes(i) ? { code: i.code, title: i.title, headline: i.headline, url: i.url, issuedAt: i.issuedAt, facts: i.facts.map((x) => ({ label: x.label, must: x.must })) } : carried.find((n) => n.code === i.code))).filter(Boolean);
+
   const results = {
     date, generatedAt: new Date().toISOString(), window: { since: since.toISOString(), until: until.toISOString() },
-    news: news.items.map((i) => ({ code: i.code, title: i.title, headline: i.headline, url: i.url, issuedAt: i.issuedAt, facts: i.facts.map((x) => ({ label: x.label, must: x.must })) })),
+    news: listed,
     rows,
     runs: [...((prev && prev.runs) || []), { at: new Date().toISOString(), kind: onlyIds ? `${kind} (retry)` : kind, portals: rows.length, seconds: Math.round((Date.now() - started) / 1000), phases }].slice(-20),
     shared: (prev && prev.shared) || null, shareError: '',

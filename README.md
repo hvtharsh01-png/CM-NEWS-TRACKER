@@ -32,7 +32,15 @@ Optional: `selftest.bat` runs the built-in tests on the server (a few minutes).
 
 ## Daily use
 
-1. **News to track** – enter the day's news: headline, text, release time and its key facts.
+1. **News to track** – upload the day's news as an Excel sheet (**Upload Excel**), or add items one by one. The format is the
+   department's own, with these five columns (**Download Excel format** gives an empty one):
+
+   | Date | Topic/Subject | Link | Keywords | DPR ID |
+   |---|---|---|---|---|
+   | 02-12-2026 | the headline of the release, as sent | the dprcg.gov.in link | words separated by commas | DPR-530 |
+
+   Every item has a tick box. **Search selected news** searches the portals for the ticked ones now; results already found for the
+   others are kept. (The scheduled runs search for all of the day's news.)
 2. Nothing else. The tracker runs at **10:00, 13:00 and 16:00**, with a **final run at 17:30**
    (India time, whatever the server clock says). If news is entered after a run time has passed,
    that run starts within a minute. The final run produces the final report and e-mails it.
@@ -52,7 +60,7 @@ Every day has one workbook, `CM_news_tracking_<date>.xlsx` (the **Download Excel
 |---|---|
 | **Summary Overview** (first) | The figures of the Results page in one place: portals on the list, checked and not checked (with the reasons), and for every news item how many portals published it, did not, are not sure or were not checked, with a **pie chart for each news item** and one for checked / not checked. Also the checks that were run that day. Any number of news items works: the table and the charts grow with them |
 | Summary | One row per portal, one column per news item, colour-coded, with counts by status |
-| Details | One row per portal and news item: status, headline on the portal, link, time, key facts found, who decided, how it was checked, warnings |
+| Details | One row per portal and news item: status, headline on the portal, link, time, keywords found, who decided, how it was checked, warnings |
 | Photos | The photo of each matched article (the full report only) |
 
 The counts on Summary Overview are formulas on the Summary sheet, so they follow any edit made there; the pie pictures are drawn when the report is made.
@@ -66,7 +74,7 @@ report with photos can be tens of MB.
 |---|---|
 | Results | Published / Not sure / Not published / Not checked per portal, with link, time, photo and review. Shows a live panel while a check runs |
 | History | Previous days and the checks run on each; reopen any day |
-| News to track | Add, edit or remove the day's news and its key facts |
+| News to track | Upload the news Excel or add items; tick which to search for; edit or remove them |
 | Portals | The empanelled list: add, switch off, remove, or replace the whole list from Excel. Shows why a portal could not be read |
 | Schedule & sharing | Run times, run now, retry unreachable portals, e-mail recipients and mail server, storage and automatic cleanup |
 
@@ -74,14 +82,22 @@ The page opens on today. Older days are reached from **History** or the **Day** 
 
 ## How a result is decided
 
-Portals rewrite headlines but keep the facts. Each news item carries key facts (names, numbers,
-places) in Hindi and English wordings; the tracker counts how many an article carries. Spelling
-variants must be listed as wordings (for example both *विष्णु देव साय* and *विष्णुदेव साय*).
+Portals rewrite headlines but keep the names and places. For each news item the tracker looks for (no AI; `server/newsFields.js`):
+
+- the **keywords** you gave, exactly as written. `गुमला / Gumla` gives one keyword two spellings;
+- the **names and places in the topic**. A Hindi word that also appears in English letters in the title inside the DPR link
+  (गुमला ~ Gumla, खरोरा ~ Kharora) is taken to be a name and looked for in both spellings;
+- the other telling words of the topic, as supporting evidence.
+
+An article has to carry the names (two of them when there are two or more), and when the topic names the Chief Minister it has to
+name the Chief Minister too. A label such as `SPECIAL ARTICLE` or `FLAG HOSTING` never appears in a news story, so **keywords written the way
+a news site would write them, preferably in Hindi, make results more accurate**. When an item has nothing but everyday words to go
+by (no name, no Chief Minister), weaker matches are marked Not sure.
 
 - **Published** – the headline itself names the news, or at least half the article is about it.
   A *partial* tag means the facts sit inside a longer article or roundup; it still counts as published.
 - **Not sure** – a weak match (for example only two stray facts). An operator approves or disapproves.
-- **Not published** – no article in the time window carries the facts.
+- **Not published** – no article in the time window carries the news.
 - **Not checked** – the portal could not be read. The reason is shown, and it is never counted as Not published:
   - *Unreachable* – no connection, or the portal blocks the server. Tried again at the end of the run; **Retry unreachable** tries again by hand.
   - *Domain not found* – the web address does not exist. Correct it under Portals.
@@ -168,9 +184,9 @@ to run under a normal Windows account instead of SYSTEM (Task Scheduler, task pr
 - Apps on the list (PhonePe, ShareChat, Public, Dailyhunt) cannot be crawled; they show Not checked.
 - Sites that need JavaScript to show any headline show Not checked (Manual check).
 - A portal that deletes the article later still shows Published.
-- Key facts are typed in by hand; there is no AI step.
+- The words to search for are picked by rules, not by AI: an unusual topic can need a keyword or two typed by hand.
 - National sites publish hundreds of pages a day; of those that do not look related only the newest 40 are read.
-  A related story with a headline that mentions none of the region or key facts could be missed.
+  A related story with a headline that mentions none of the region or keywords could be missed.
 - No separate user accounts, and plain HTTP unless a certificate is configured.
 
 ## The online version (Vercel)

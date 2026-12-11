@@ -479,6 +479,38 @@ const step = (name) => console.log(`  ok  ${name}`);
   locked.s.close();
   step('online version: password required (and lock-out); shared Vercel storage only with a password; save, read, replace, list, delete; only the tracker\'s own files');
 
+  // ---- news as the department sends it: Date, Topic/Subject, Link, Keywords, DPR ID
+  const { buildItem } = require('../server/newsFields');
+  const { parseNewsExcel, isoDate } = require('../server/newsExcel');
+  const { compile: compileNews, score: scoreNews } = require('../server/match');
+  const gumla = buildItem({
+    date: '2026-12-02', dprId: 'DPR-530', keywords: 'GUMLA ACCIDENT',
+    topic: 'गुमला सड़क हादसे में जनहानि पर मुख्यमंत्री श्री विष्णु देव साय ने जताया गहरा शोक',
+    link: 'https://dprcg.gov.in/post/1/Raipur-Chief-Minister-Shri-Vishnu-Deo-Sai-has-expressed-deep-grief-over-the-loss-of-life-in-the-Gumla-road-accident',
+  });
+  assert.deepStrictEqual(gumla.facts.find((x) => x.label === 'गुमला').aliases, ['गुमला', 'Gumla'], 'the place is found in both spellings');
+  const judge = (title, text) => scoreNews(compileNews(gumla), { url: 'u', title, text, paragraphs: [text], published: null }, cfg).status;
+  assert.strictEqual(judge('गुमला हादसे पर मुख्यमंत्री साय ने जताया शोक', 'गुमला सड़क हादसे में जनहानि पर विष्णु देव साय ने शोक जताया।'), 'published');
+  assert.strictEqual(judge('CM Sai condoles Gumla road accident deaths', 'Chief Minister Vishnu Deo Sai expressed grief over the accident in Gumla.'), 'published');
+  assert.strictEqual(judge('रायगढ़ सड़क हादसे पर मुख्यमंत्री साय ने जताया शोक', 'सड़क हादसे में जनहानि पर विष्णु देव साय ने गहरा शोक जताया।'), 'not_published', 'another accident');
+  assert.strictEqual(judge('गुमला में सड़क हादसा', 'गुमला में सड़क हादसे में जनहानि हुई। पुलिस जांच कर रही है।'), 'not_published', 'the accident without the Chief Minister');
+  const kharora = buildItem({ date: '2026-12-02', dprId: 'DPR-531', topic: 'मुख्यमंत्री श्री विष्णु देव साय ने सतनाम धाम खरोरा में गुरुगद्दी के दर्शन कर लिया आशीर्वाद', link: 'https://dprcg.gov.in/post/2/Raipur-Chief-Minister-Shri-Vishnu-Deo-Sai-visited-Satnam-Dham-Kharora-paid-obeisance-at-the-Guru-Gaddi' });
+  for (const [hi, en] of [['सतनाम', 'Satnam'], ['खरोरा', 'Kharora'], ['गुरुगद्दी', 'Guru Gaddi']]) assert.deepStrictEqual((kharora.facts.find((x) => x.label === hi) || {}).aliases, [hi, en]);
+  for (const bad of [{ dprId: '' }, { date: '2026-02-30' }, { topic: 'x' }, { link: 'javascript:alert(1)' }]) assert.throws(() => buildItem({ date: '2026-12-02', topic: gumla.headline, dprId: 'DPR-1', ...bad }));
+  for (const [written, read] of [['02-12-2026', '2026-12-02'], ['2/12/26', '2026-12-02'], ['2026-12-02', '2026-12-02'], [46358, '2026-12-02'], [new Date('2026-12-02T00:00:00Z'), '2026-12-02']]) assert.strictEqual(isoDate(written), read, String(written));
+  const book = new (require('exceljs').Workbook)();
+  const sh = book.addWorksheet('Sheet1');
+  sh.addRow(['DPR ID', 'Date', 'Topic/Subject', 'Link', 'Keywords']); // the columns may be in any order
+  sh.addRow(['DPR-530', '02-12-2026', gumla.headline, { text: gumla.url, hyperlink: gumla.url }, 'GUMLA ACCIDENT']);
+  sh.addRow(['DPR 531', '', kharora.headline, kharora.url, 'GURU GADDI, खरोरा']); // blank date: same as above
+  const parsed = await parseNewsExcel(await book.xlsx.writeBuffer());
+  assert.deepStrictEqual(parsed.items.map((x) => [x.date, x.item.code, x.item.url === (x.item.code === 'DPR-530' ? gumla.url : kharora.url)]), [['2026-12-02', 'DPR-530', true], ['2026-12-02', 'DPR-531', true]]);
+  assert.deepStrictEqual(parsed.items[1].item.keywords, ['GURU GADDI', 'खरोरा']);
+  const template = require('fs').readFileSync(require('path').join(__dirname, '../web/public/DPR_news_format.xlsx'));
+  await assert.rejects(parseNewsExcel(template), /no news rows/);
+  await assert.rejects(parseNewsExcel(Buffer.from('not excel')), /could not be read/);
+  step('news in the department format: names picked from topic and link in both spellings, other accidents rejected, Excel with any column order and date style, bad input refused');
+
   server.close(); smtp.close(); [A, B, C, D, E].forEach((x) => x.close());
   console.log('\nALL CHECKS PASSED');
   process.exit(0);

@@ -21,17 +21,23 @@ function aliasRegex(alias) {
   return new RegExp(body);
 }
 
+// keyFacts are the ones that tell this story apart from others: the names (items entered as Topic and Keywords, newsFields.js)
+// or the facts marked must-have (older items).
 function compile(item) {
+  const facts = item.facts.map((f) => ({ ...f, res: f.aliases.map(aliasRegex), in(text) { return this.res.some((r) => r.test(text)); } }));
   return {
     ...item,
     issued: new Date(item.issuedAt),
     fullText: nfc([item.headline, item.text].join(' ')),
-    facts: item.facts.map((f) => ({ ...f, res: f.aliases.map(aliasRegex), in(text) { return this.res.some((r) => r.test(text)); } })),
+    facts,
+    keyFacts: facts.filter((f) => (item.anchorsNeeded ? f.anchor : f.must)),
   };
 }
 
 function mustOk(news, found) {
   const must = news.facts.filter((f) => f.must).map((f) => f.label);
+  // enough of the names, and every must-have (the Chief Minister, when the topic names them)
+  if (news.anchorsNeeded) return must.every((l) => found.has(l)) && news.keyFacts.filter((f) => found.has(f.label)).length >= news.anchorsNeeded;
   if (!must.length) return true;
   return news.mustRule === 'all' ? must.every((l) => found.has(l)) : must.some((l) => found.has(l));
 }
@@ -62,9 +68,11 @@ function classify(news, m, cfg) {
   const coverage = found.size / m.factsTotal;
   const share = m.share ?? 0;
   const headlineSaysIt = m.headlineMust && m.headlineHits >= c.fullHeadlineHits;
-  if (headlineSaysIt || (share >= c.fullShare && coverage >= 0.4) || (m.similarity ?? 0) >= c.fullSimilarity) return ['published', 'full'];
+  // an item known only by everyday words, with none of the operator's own keywords in the article: the operator decides
+  const unsure = news.weak && !(news.keywords || []).some((k) => found.has(k));
+  if (headlineSaysIt || (!unsure && share >= c.fullShare && coverage >= 0.4) || (m.similarity ?? 0) >= c.fullSimilarity) return ['published', 'full'];
   if ((found.size <= c.minFacts || coverage < 0.3) && !m.headlineMust && share < 0.15) return ['not_sure', null];
-  return ['published', 'partial'];
+  return unsure ? ['not_sure', null] : ['published', 'partial'];
 }
 
 function score(news, art, cfg) {
@@ -73,7 +81,7 @@ function score(news, art, cfg) {
     url: art.url, title: art.title, publishedAt: art.published ? art.published.toISOString() : '',
     factsFound: news.facts.filter((f) => f.in(all)).map((f) => f.label), factsTotal: news.facts.length,
     headlineHits: news.facts.filter((f) => f.in(art.title)).length,
-    headlineMust: news.facts.some((f) => f.must && f.in(art.title)),
+    headlineMust: news.keyFacts.some((f) => f.in(art.title)),
     share: null, similarity: null,
   };
   if (art.paragraphs && art.paragraphs.length) {
@@ -106,6 +114,6 @@ function bestMatch(news, articles, cfg) {
 }
 
 // Does any article carry a must-have fact of any news item? Used to remember pages that are of no interest.
-const relevant = (compiled, art) => compiled.some((n) => n.facts.some((f) => f.must && f.in(`${art.title} ${art.text}`)));
+const relevant = (compiled, art) => compiled.some((n) => n.keyFacts.some((f) => f.in(`${art.title} ${art.text}`)));
 
 module.exports = { compile, score, classify, bestMatch, empty, similarity, aliasRegex, relevant };

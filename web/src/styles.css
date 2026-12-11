@@ -134,7 +134,7 @@ b { font-weight: 650; }
 .chip:hover { background: var(--surface-2); }
 .chip[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); }
 .chip .n { font-weight: 700; opacity: .75; }
-input[type="text"], input[type="url"], input[type="number"], input[type="search"], input[type="password"], input[type="datetime-local"], select, textarea {
+input[type="text"], input[type="url"], input[type="number"], input[type="search"], input[type="password"], input[type="datetime-local"], input[type="date"], select, textarea {
   font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; padding: 9px 12px; min-width: 0; }
 input:focus, select:focus, textarea:focus { outline: 3px solid color-mix(in srgb, var(--brand) 40%, transparent); border-color: var(--brand); }
 textarea { width: 100%; min-height: 110px; resize: vertical; }
@@ -235,9 +235,10 @@ tbody tr:hover td { background: color-mix(in srgb, var(--brand) 4%, transparent)
 .log { margin: 0; padding: 10px 12px; border-radius: 10px; background: #0b1220; color: #b8c7e0; font: 12px/1.55 Consolas, "Cascadia Mono", monospace; max-height: 150px; overflow: auto; white-space: pre-wrap; }
 
 /* ---------- news form ---------- */
-.news-item { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; display: grid; gap: 6px; background: var(--surface-2); }
-.fact-row { display: grid; grid-template-columns: minmax(150px, 1fr) minmax(220px, 2fr) auto auto; gap: 8px; align-items: center; }
-@media (max-width: 760px) { .fact-row { grid-template-columns: 1fr; } }
+.news-table input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--brand); cursor: pointer; }
+.news-table td { vertical-align: top; }
+.news-table .topic { min-width: 260px; }
+.news-table .nowrap { white-space: nowrap; }
 
 /* ---------- lightbox ---------- */
 #lightbox { position: fixed; inset: 0; z-index: 50; background: rgba(5,10,20,.86); display: grid; place-items: center; padding: 24px; gap: 12px; align-content: center; }

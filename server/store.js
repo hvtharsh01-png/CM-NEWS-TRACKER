@@ -77,15 +77,16 @@ function importPortals(rows, appDomains) {
 const getNews = (date) => readJson(P.news(date), { date, items: [] });
 
 function validateNews(item) {
-  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/.test(item.code || '')) return 'Code: use 2-31 letters, digits, hyphens or underscores.';
-  if (String(item.headline || '').trim().length < 10) return 'Headline is missing or too short.';
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]{1,30}$/.test(item.code || '')) return 'DPR ID: use 2-31 letters, digits, hyphens or underscores.';
+  if (String(item.headline || '').trim().length < 10) return 'Topic/Subject is missing or too short.';
   if (!item.issuedAt || Number.isNaN(new Date(item.issuedAt).getTime())) return 'Release time is missing or not valid.';
   const facts = item.facts || [];
-  if (facts.length < 3) return 'Add at least 3 key facts.';
+  if (item.anchorsNeeded) { if (facts.length < 2 || !facts.some((f) => f.anchor)) return 'Add at least one keyword (a name or a place).'; }
+  else if (facts.length < 3) return 'Add at least 3 key facts.';
   for (const f of facts) {
     if (!String(f.label || '').trim() || !(f.aliases || []).some((a) => String(a).trim())) return 'Every key fact needs a name and at least one wording.';
   }
-  if (!facts.some((f) => f.must)) return 'Mark at least one key fact as must-have.';
+  if (!item.anchorsNeeded && !facts.some((f) => f.must)) return 'Mark at least one key fact as must-have.';
   return null;
 }
 
@@ -96,7 +97,8 @@ function saveNewsItem(date, item) {
   const clean = {
     code: item.code, title: (item.title || item.code).trim(), headline: item.headline.trim(), text: (item.text || '').trim(),
     url: (item.url || '').trim(), issuedAt: item.issuedAt, mustRule: item.mustRule === 'all' ? 'all' : 'any',
-    facts: item.facts.map((f) => ({ label: f.label.trim(), must: !!f.must, aliases: f.aliases.map((a) => String(a).trim()).filter(Boolean) })),
+    facts: item.facts.map((f) => ({ label: f.label.trim(), must: !!f.must, aliases: f.aliases.map((a) => String(a).trim()).filter(Boolean), ...(item.anchorsNeeded ? { anchor: !!f.anchor } : {}) })),
+    ...(item.anchorsNeeded ? { anchorsNeeded: Number(item.anchorsNeeded), keywords: (item.keywords || []).map(String), weak: !!item.weak } : {}),
   };
   news.items = news.items.filter((x) => x.code !== clean.code).concat(clean);
   writeJson(P.news(date), news);
@@ -117,6 +119,9 @@ const getResults = (date) => readJson(P.results(date), null);
 const saveResults = (date, r) => writeJson(P.results(date), r);
 const resultDates = () => {
   try { return fs.readdirSync(path.join(DATA, 'results')).filter((f) => /^\d{4}-\d\d-\d\d\.json$/.test(f)).map((f) => f.slice(0, 10)).sort().reverse(); } catch { return []; }
+};
+const newsDates = () => {
+  try { return fs.readdirSync(path.join(DATA, 'news')).filter((f) => /^\d{4}-\d\d-\d\d\.json$/.test(f)).map((f) => f.slice(0, 10)).filter((d) => getNews(d).items.length); } catch { return []; }
 };
 const getReviews = (date) => readJson(P.reviews(date), []);
 
@@ -178,5 +183,5 @@ function checkPassword(pw) {
 
 module.exports = {
   P, getPortals, savePortals, upsertPortal, deletePortal, importPortals, getNews, validateNews, saveNewsItem, deleteNewsItem, newsHash,
-  getResults, saveResults, resultDates, getReviews, saveReview, applyReviews, getSettings, saveSettings, ensurePassword, setPassword, checkPassword,
+  getResults, saveResults, resultDates, newsDates, getReviews, saveReview, applyReviews, getSettings, saveSettings, ensurePassword, setPassword, checkPassword,
 };

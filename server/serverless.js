@@ -15,6 +15,8 @@ const { makeCloudStore, validKey } = require('./cloudStore');
 const { loadConfig, merge, normDomain, pool, sleep } = require('./util');
 const { validateNews } = require('./store');
 const { compile } = require('./match');
+const { buildItem } = require('./newsFields');
+const { parseNewsExcel } = require('./newsExcel');
 const { Fetcher, discover, crawlWindow } = require('./crawl');
 const { checkPortal, giveUp } = require('./check');
 const { buildExcel } = require('./report');
@@ -24,6 +26,7 @@ const SEED = require('../seed/portals.json');
 // How the page splits the work. A batch must finish inside the function limit (vercel.json: 60 s), whatever the portals do.
 const BATCH = { size: 8, parallel: 5 };       // portals per request; requests in flight at the same time
 const PORTAL_HARD_MS = 36000;                 // no portal may hold a batch longer than this: a batch then ends by ~38 s, leaving room inside the 60 s limit
+const MAX_NEWS = 40;                          // news items searched in one check
 const ENDPOINT_KEYS = ['wp', 'sitemaps', 'rss', 'section', 'categories', 'search'];
 
 function serverlessConfig(override) {
@@ -131,15 +134,20 @@ function createServerlessApp(options = {}) {
     return cloud.keys();
   }));
 
+  // News: the five fields typed on the page, or an Excel sheet of them, turned into items the check can search for.
+  // The page saves what comes back.
+  app.post('/api/build-news', express.json({ limit: '50kb' }), wrap((req) => buildItem(req.body || {})));
+  app.post('/api/parse-news', express.raw({ type: '*/*', limit: '4mb' }), wrap((req) => parseNewsExcel(req.body)));
+
   // One batch of portals: find how each can be read (if not known yet), read it, match every news item.
   app.post('/api/check', express.json({ limit: '1mb' }), wrap(async (req) => {
     const t0 = Date.now();
     const { news, portals } = req.body || {};
-    if (!Array.isArray(news) || !news.length || news.length > 20) throw fail(400, 'Send between 1 and 20 news items.');
+    if (!Array.isArray(news) || !news.length || news.length > MAX_NEWS) throw fail(400, `Search for between 1 and ${MAX_NEWS} news items at a time.`);
     for (const item of news) { const err = validateNews(item || {}); if (err) throw fail(400, err); }
     if (!Array.isArray(portals) || !portals.length || portals.length > BATCH.size * 2) throw fail(400, `Send between 1 and ${BATCH.size * 2} portals per request.`);
     const list = portals.map(cleanPortal).filter((p) => p.domain);
-    const compiled = news.map((n) => compile({ code: str(n.code, 40), title: str(n.title, 200), headline: str(n.headline, 600), text: str(n.text, 20000), url: str(n.url, 500), issuedAt: n.issuedAt, mustRule: n.mustRule === 'all' ? 'all' : 'any', facts: n.facts.map((f) => ({ label: str(f.label, 120), must: !!f.must, aliases: f.aliases.map((a) => str(a, 200)).slice(0, 40) })) }));
+    const compiled = news.map((n) => compile({ code: str(n.code, 40), title: str(n.title, 200), headline: str(n.headline, 600), text: str(n.text, 20000), url: str(n.url, 500), issuedAt: n.issuedAt, mustRule: n.mustRule === 'all' ? 'all' : 'any', anchorsNeeded: Number(n.anchorsNeeded) || 0, weak: !!n.weak, keywords: Array.isArray(n.keywords) ? n.keywords.slice(0, 20).map((k) => str(k, 200)) : [], facts: n.facts.map((f) => ({ label: str(f.label, 120), must: !!f.must, anchor: !!f.anchor, aliases: f.aliases.map((a) => str(a, 200)).slice(0, 40) })) }));
     const { since, until } = crawlWindow(compiled.map((n) => n.issued), cfg);
     const fetcher = new Fetcher(cfg);
     let results;
@@ -166,7 +174,7 @@ function createServerlessApp(options = {}) {
     let body = req.body || {};
     if (Buffer.isBuffer(body)) { try { body = JSON.parse(zlib.gunzipSync(body, { maxOutputLength: 40e6 }).toString('utf8')); } catch { throw fail(400, 'The results could not be read.'); } }
     const results = body.results;
-    if (!results || !/^\d{4}-\d\d-\d\d$/.test(results.date || '') || !Array.isArray(results.rows) || !Array.isArray(results.news) || results.rows.length > 3000 || results.news.length > 20) throw fail(400, 'Send the results of one day.');
+    if (!results || !/^\d{4}-\d\d-\d\d$/.test(results.date || '') || !Array.isArray(results.rows) || !Array.isArray(results.news) || results.rows.length > 3000 || results.news.length > MAX_NEWS) throw fail(400, 'Send the results of one day.');
     const bytes = await buildExcel({ ...results, runs: results.runs || [], shared: null }, { photos: false, buffer: true });
     res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': `attachment; filename="CM_news_tracking_${results.date}.xlsx"` });
     res.send(Buffer.from(bytes));
